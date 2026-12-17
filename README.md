@@ -1,4 +1,5 @@
 # StudioOps Workspace
+![CI](https://github.com/luminousValentine-Afif/gas-studio-ops-suite/actions/workflows/ci.yml/badge.svg)
 
 A modular, open-source **Google Apps Script (GAS)** operations suite designed for indie game studios and small product teams. It transforms standard Google Spreadsheets into zero-infrastructure, multi-user web applications complete with **role-based access control (RBAC)**, **optimistic concurrency**, **schema-driven LiveOps publishing**, and a **clean porting boundary** for migrating to TypeScript or Python.
 
