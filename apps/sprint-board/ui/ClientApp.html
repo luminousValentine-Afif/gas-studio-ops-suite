@@ -1,0 +1,898 @@
+<script>
+  (function () {
+    const AUTH_TOKEN_KEY = 'studioops_spb_auth_token';
+    const TAB_SID_KEY = 'studioops_spb_tab_sid';
+    const DIVISIONS = ['Game Designer', 'Artist', 'Programmer'];
+
+    function getTabSid_() {
+      let sid = '';
+      try { sid = sessionStorage.getItem(TAB_SID_KEY) || ''; } catch (err) {}
+      if (!sid) {
+        sid = 'tab_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+        try { sessionStorage.setItem(TAB_SID_KEY, sid); } catch (err) {}
+      }
+      return sid;
+    }
+
+    const state = {
+      token: '',
+      session: null,
+      authEnabled: true,
+      sid: getTabSid_(),
+      projects: [],
+      assignees: {},
+      sprintsByProject: {},
+      referenceLinks: {},
+      spreadsheetUrl: '',
+      project: '',
+      sprint: '',
+      sprints: [],
+      tasks: [],
+      baselineTasks: [],
+      revision: 1,
+      locks: {},
+      targetBuilds: [],
+      undoByBoard: {},
+      modal: {
+        open: false,
+        taskKey: '',
+        scope: '*', // '*' or division name
+        originalTask: null
+      },
+      syncTimer: null,
+      syncInFlight: false,
+      syncEpoch: 0,
+      pollTimer: null,
+      lastActivityAt: Date.now()
+    };
+
+    function getToken_() {
+      if (!state.token) {
+        try { state.token = sessionStorage.getItem(AUTH_TOKEN_KEY) || ''; } catch (err) {}
+      }
+      return state.token;
+    }
+
+    function setToken_(token) {
+      state.token = token || '';
+      try {
+        if (state.token) sessionStorage.setItem(AUTH_TOKEN_KEY, state.token);
+        else sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      } catch (err) {}
+    }
+
+    function canWrite_() {
+      return Boolean(state.session && (state.session.role === 'Admin' || state.session.role === 'Editor'));
+    }
+
+    function taskKey_(cat, name) {
+      return `${String(cat || '').trim().toLowerCase()}|${String(name || '').trim().toLowerCase()}`;
+    }
+
+    function boardId_() {
+      return `${state.project}|${state.sprint}`;
+    }
+
+    function currentUndoState_() {
+      const id = boardId_();
+      if (!state.undoByBoard[id]) state.undoByBoard[id] = { past: [], future: [] };
+      return state.undoByBoard[id];
+    }
+
+    function runGas_(method, ...args) {
+      return new Promise((resolve, reject) => {
+        const runner = google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler((err) => reject(new Error(err && err.message ? err.message : String(err))));
+        runner[method].apply(runner, args);
+      });
+    }
+
+    function setSyncBadge_(status, text) {
+      const el = document.getElementById('syncStatus');
+      if (!el) return;
+      el.setAttribute('data-state', status);
+      el.textContent = text;
+    }
+
+    /* ---------- LOCK INSPECTION ---------- */
+    function findLockBlocker_(taskKey, requestedScope) {
+      const taskLocks = state.locks[taskKey];
+      if (!taskLocks) return null;
+      const now = Date.now();
+      const parts = Object.keys(taskLocks);
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        const entry = taskLocks[p];
+        if (!entry || entry.expiresAt <= now) continue;
+        if (entry.sid === state.sid) continue;
+        if (requestedScope === '*' || p === '*' || p === requestedScope) {
+          return { part: p, by: entry.by || 'Teammate', sid: entry.sid };
+        }
+      }
+      return null;
+    }
+
+    function heldLocksArray_() {
+      if (!state.modal.open || !state.modal.taskKey) return [];
+      return [{ key: state.modal.taskKey, part: state.modal.scope }];
+    }
+
+    /* ---------- AUTH ---------- */
+    function showAuthOverlay_(msg) {
+      stopPolling_();
+      document.getElementById('authOverlay').classList.remove('is-hidden');
+      document.getElementById('homeView').hidden = true;
+      document.getElementById('boardView').hidden = true;
+      document.getElementById('authErrorMessage').textContent = msg || '';
+      StudioOpsTopbar.setLogout(null);
+    }
+
+    function configureLogout_() {
+      if (!state.authEnabled) {
+        StudioOpsTopbar.setLogout(null);
+        return;
+      }
+      StudioOpsTopbar.setLogout({
+        onLogout: function () {
+          if (state.syncInFlight || state.syncTimer) {
+            soShowToast('Changes are still syncing. Please wait a moment.', 'info');
+            return false;
+          }
+          stopPolling_();
+          setToken_('');
+          try { sessionStorage.clear(); } catch (err) {}
+          return true;
+        }
+      });
+    }
+
+    async function bootstrap_() {
+      soInitModalA11y();
+      const done = soTrackLoading('boot', 'Checking StudioOps session...', { timeoutMs: 0 });
+      try {
+        const auth = await runGas_('getWebAuthState');
+        state.authEnabled = auth.authEnabled !== false;
+        if (!state.authEnabled) {
+          await afterAuth_('');
+          return;
+        }
+        const saved = getToken_();
+        if (!saved) {
+          showAuthOverlay_('');
+          return;
+        }
+        const check = await runGas_('checkWebAuthSession', saved);
+        if (!check || !check.success) {
+          setToken_('');
+          showAuthOverlay_('');
+          return;
+        }
+        state.session = check.session;
+        await afterAuth_(saved);
+      } catch (err) {
+        showAuthOverlay_(err.message);
+      } finally {
+        done();
+      }
+    }
+
+    async function submitAuth_() {
+      const code = document.getElementById('authCodeInput').value;
+      const errEl = document.getElementById('authErrorMessage');
+      errEl.textContent = '';
+
+      const done = soTrackLoading('auth', 'Verifying access code...');
+      try {
+        const res = await runGas_('verifyWebAccessCode', code);
+        if (!res || !res.success) {
+          errEl.textContent = (res && res.message) || 'Invalid access code.';
+          return;
+        }
+        state.session = res.session;
+        state.authEnabled = res.authEnabled !== false;
+        setToken_(res.token || '');
+        document.getElementById('authCodeInput').value = '';
+        await afterAuth_(res.token || '');
+      } catch (err) {
+        errEl.textContent = err.message;
+      } finally {
+        done();
+      }
+    }
+
+    async function afterAuth_(token) {
+      document.getElementById('authOverlay').classList.add('is-hidden');
+      configureLogout_();
+
+      const boot = await runGas_('getSprintBoardBootstrap', token);
+      state.session = boot.session;
+      state.projects = boot.projects || [];
+      state.assignees = boot.assignees || {};
+      state.sprintsByProject = boot.sprintsByProject || {};
+      state.referenceLinks = boot.referenceLinks || {};
+      state.spreadsheetUrl = boot.spreadsheetUrl || '';
+      renderHome_();
+    }
+
+    /* ---------- HOME & BOARD LOAD ---------- */
+    function renderHome_() {
+      stopPolling_();
+      document.getElementById('homeView').hidden = false;
+      document.getElementById('boardView').hidden = true;
+
+      const grid = document.getElementById('homeProjectGrid');
+      grid.innerHTML = (state.projects || []).map((p) => {
+        const sprints = state.sprintsByProject[p.code] || ['Sprint 1'];
+        const latest = sprints[sprints.length - 1] || 'Sprint 1';
+        return `
+          <article class="spb-project-card so-card">
+            <div>
+              <span class="spb-code-pill">${soEscapeHtml(p.shortName)}</span>
+              <h2>${soEscapeHtml(p.displayName)}</h2>
+              <div class="so-menu-meta">Latest: ${soEscapeHtml(latest)} (${sprints.length} sprint${sprints.length === 1 ? '' : 's'})</div>
+            </div>
+            <button type="button" class="so-btn so-btn-primary" style="width:100%;justify-content:center;height:36px;" data-action="open-project" data-code="${soEscapeHtml(p.code)}">
+              Open Board
+            </button>
+          </article>
+        `;
+      }).join('');
+    }
+
+    async function openBoard_(projectCode, sprintName) {
+      const done = soTrackLoading('board', `Loading ${projectCode}...`);
+      try {
+        const res = await runGas_('getWebSprintData', projectCode, sprintName || '', getToken_());
+        state.project = res.projectCode;
+        state.sprint = res.sprint;
+        state.sprints = res.sprints || [];
+        state.tasks = JSON.parse(JSON.stringify(res.tasks || []));
+        state.baselineTasks = JSON.parse(JSON.stringify(res.tasks || []));
+        state.revision = res.revision || 1;
+        state.locks = res.locks || {};
+        state.targetBuilds = res.targetBuilds || [];
+        state.sprintsByProject[state.project] = state.sprints;
+
+        document.getElementById('homeView').hidden = true;
+        document.getElementById('boardView').hidden = false;
+        setSyncBadge_('saved', 'Saved');
+        renderBoard_();
+        startPolling_();
+      } catch (err) {
+        soShowToast(err.message, 'error');
+      } finally {
+        done();
+      }
+    }
+
+    /* ---------- RENDERING BOARD ---------- */
+    function renderBoard_() {
+      const projSel = document.getElementById('projectSelect');
+      projSel.innerHTML = state.projects.map((p) =>
+        `<option value="${soEscapeHtml(p.code)}"${p.code === state.project ? ' selected' : ''}>${soEscapeHtml(p.shortName)} — ${soEscapeHtml(p.displayName)}</option>`
+      ).join('');
+
+      const sprintSel = document.getElementById('sprintSelect');
+      const allSprints = state.sprints.indexOf(state.sprint) >= 0 ? state.sprints : state.sprints.concat([state.sprint]);
+      sprintSel.innerHTML = allSprints.map((s) =>
+        `<option value="${soEscapeHtml(s)}"${s === state.sprint ? ' selected' : ''}>${soEscapeHtml(s)}</option>`
+      ).join('');
+
+      const sheetBtn = document.getElementById('sheetUrlBtn');
+      if (state.spreadsheetUrl) {
+        sheetBtn.href = state.spreadsheetUrl;
+        sheetBtn.hidden = false;
+      }
+
+      const writable = canWrite_();
+      document.querySelectorAll('[data-write-only]').forEach((el) => { el.hidden = !writable; });
+
+      const undoState = currentUndoState_();
+      document.getElementById('undoBtn').disabled = !writable || undoState.past.length === 0;
+      document.getElementById('redoBtn').disabled = !writable || undoState.future.length === 0;
+
+      const cols = DIVISIONS.concat(['No Division']);
+      const container = document.getElementById('boardColumns');
+
+      container.innerHTML = cols.map((colName) => {
+        const isNoDiv = colName === 'No Division';
+        const colTasks = state.tasks.filter((t) => {
+          if (isNoDiv) {
+            return !DIVISIONS.some((d) => Boolean(t.divisions && t.divisions[d]));
+          }
+          return Boolean(t.divisions && t.divisions[colName]);
+        });
+
+        const picked = colTasks.filter((t) => t.picked);
+        const notPicked = colTasks.filter((t) => !t.picked);
+
+        const sumPts = (arr) => arr.reduce((acc, t) => {
+          if (isNoDiv) return acc;
+          const pt = t.divisions[colName] ? Number(t.divisions[colName].point) : 0;
+          return acc + (Number.isFinite(pt) ? pt : 0);
+        }, 0);
+
+        const pickedPts = sumPts(picked);
+        const notPickedPts = sumPts(notPicked);
+
+        const renderCards = (arr) => arr.map((t) => {
+          const key = taskKey_(t.category, t.name);
+          const det = !isNoDiv ? t.divisions[colName] : null;
+          const scope = isNoDiv ? '*' : colName;
+          const blocker = findLockBlocker_(key, scope);
+          const anyBlocker = !blocker ? findLockBlocker_(key, '*') : null;
+
+          let cardClass = 'spb-task-card';
+          let lockHtml = '';
+          if (blocker) {
+            cardClass += ' is-locked';
+            lockHtml = `<div class="spb-lock-banner">Locked by ${soEscapeHtml(blocker.by)}</div>`;
+          } else if (anyBlocker) {
+            cardClass += ' is-partly-locked';
+            lockHtml = `<div class="spb-lock-banner">Editing (${soEscapeHtml(anyBlocker.part)}): ${soEscapeHtml(anyBlocker.by)}</div>`;
+          }
+
+          const ptPill = det && det.point !== null && det.point !== undefined
+            ? `<span class="spb-pt-pill">${soEscapeHtml(det.point)} pt</span>`
+            : '';
+          const assigneeText = det ? (det.assignee || 'Unassigned') : 'General';
+          const pickLabel = t.picked ? 'Unpick' : 'Pick';
+
+          return `
+            <article class="${cardClass}">
+              <div class="spb-task-top">
+                <span class="spb-cat-tag">${soEscapeHtml(t.category || 'General')}</span>
+                ${ptPill}
+              </div>
+              <button type="button" class="spb-task-title" data-action="edit-task" data-key="${soEscapeHtml(key)}" data-div="${soEscapeHtml(scope)}">
+                ${soEscapeHtml(t.name)}
+              </button>
+              ${det && det.dod ? `<div class="so-menu-meta">${soEscapeHtml(det.dod)}</div>` : ''}
+              ${lockHtml}
+              <div class="spb-task-meta">
+                <span>${soEscapeHtml(assigneeText)}</span>
+                ${writable ? `<button type="button" class="so-btn" style="height:24px;padding:0 8px;font-size:11px;" data-action="toggle-pick" data-key="${soEscapeHtml(key)}">${pickLabel}</button>` : ''}
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        return `
+          <div class="spb-col" data-div="${soEscapeHtml(colName)}">
+            <div class="spb-col-head">
+              <span class="spb-col-title">${soEscapeHtml(colName)}</span>
+              <span class="spb-col-stats">${isNoDiv ? `${colTasks.length} tasks` : `${pickedPts} / ${pickedPts + notPickedPts} pt`}</span>
+            </div>
+            <div class="spb-section-label">
+              <span>Picked (${picked.length})</span>
+              ${!isNoDiv ? `<span>${pickedPts} pt</span>` : ''}
+            </div>
+            <div class="spb-card-list">${renderCards(picked) || '<div class="so-menu-meta">No picked tasks</div>'}</div>
+            <div class="spb-section-label">
+              <span>Not Pick (${notPicked.length})</span>
+              ${!isNoDiv ? `<span>${notPickedPts} pt</span>` : ''}
+            </div>
+            <div class="spb-card-list">${renderCards(notPicked) || '<div class="so-menu-meta">Backlog empty</div>'}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* ---------- AUTOSAVE & 3-WAY MERGE REBASE ---------- */
+    function computeChanges_() {
+      const baseByKey = {};
+      state.baselineTasks.forEach((t) => { baseByKey[taskKey_(t.category, t.name)] = t; });
+      const curByKey = {};
+      state.tasks.forEach((t) => { curByKey[taskKey_(t.category, t.name)] = t; });
+
+      const ops = [];
+      Object.keys(baseByKey).forEach((k) => {
+        if (!curByKey[k]) {
+          ops.push({ op: 'delete', key: k, sid: state.sid, base: baseByKey[k] });
+        }
+      });
+
+      state.tasks.forEach((t) => {
+        if (!String(t.name || '').trim()) return;
+        const k = taskKey_(t.category, t.name);
+        const base = baseByKey[k];
+        if (!base) {
+          ops.push({ op: 'add', key: k, sid: state.sid, next: t });
+        } else if (JSON.stringify(base) !== JSON.stringify(t)) {
+          ops.push({ op: 'update', key: k, sid: state.sid, base, next: t });
+        }
+      });
+      return ops;
+    }
+
+    function scheduleSync_(undoStep) {
+      if (undoStep) {
+        const u = currentUndoState_();
+        u.past = u.past.concat([JSON.parse(JSON.stringify(undoStep))]).slice(-20);
+        u.future = [];
+      }
+      renderBoard_();
+      if (state.syncTimer) clearTimeout(state.syncTimer);
+      setSyncBadge_('saving', 'Unsaved...');
+      state.syncTimer = setTimeout(flushSync_, 1000);
+    }
+
+    async function flushSync_() {
+      state.syncTimer = null;
+      if (state.syncInFlight) return;
+      const changes = computeChanges_();
+      if (changes.length === 0) {
+        setSyncBadge_('saved', 'Saved');
+        return;
+      }
+
+      state.syncInFlight = true;
+      state.syncEpoch++;
+      setSyncBadge_('saving', 'Saving...');
+      const snapProj = state.project;
+      const snapSprint = state.sprint;
+
+      try {
+        const res = await runGas_('applyWebSprintChanges', snapProj, snapSprint, changes, getToken_());
+        if (state.project === snapProj && state.sprint === snapSprint) {
+          state.revision = res.revision || state.revision;
+          state.locks = res.locks || state.locks;
+          state.baselineTasks = JSON.parse(JSON.stringify(res.tasks || []));
+          state.tasks = JSON.parse(JSON.stringify(res.tasks || []));
+
+          const conflicts = (res.results || []).filter((r) => r.conflict);
+          if (conflicts.length > 0) {
+            soShowToast(conflicts[0].message, 'error', 5000);
+          }
+          setSyncBadge_('saved', 'Saved');
+          renderBoard_();
+        }
+      } catch (err) {
+        setSyncBadge_('error', 'Sync failed');
+        soShowToast(err.message, 'error');
+      } finally {
+        state.syncInFlight = false;
+      }
+    }
+
+    /* ---------- LIVE POLLING (5s ACTIVE / 15s IDLE) ---------- */
+    function startPolling_() {
+      stopPolling_();
+      const tick = async () => {
+        if (!state.project || !state.sprint) return;
+        const hidden = document.hidden;
+        const holding = heldLocksArray_().length > 0;
+        if (!hidden || holding) {
+          const epochAtStart = state.syncEpoch;
+          try {
+            const res = await runGas_(
+              'pollWebBoard',
+              state.project,
+              state.sprint,
+              state.revision,
+              heldLocksArray_(),
+              state.sid,
+              getToken_()
+            );
+            if (res && res.success) {
+              state.locks = res.locks || {};
+              if (res.changed && Array.isArray(res.tasks) && epochAtStart === state.syncEpoch && !state.syncInFlight && !state.syncTimer) {
+                state.revision = res.revision;
+                state.baselineTasks = JSON.parse(JSON.stringify(res.tasks));
+                state.tasks = JSON.parse(JSON.stringify(res.tasks));
+              }
+              renderBoard_();
+            }
+          } catch (err) {}
+        }
+        const idle = Date.now() - state.lastActivityAt > 60000;
+        const delay = hidden ? 30000 : (idle ? 15000 : 5000);
+        state.pollTimer = setTimeout(tick, delay);
+      };
+      state.pollTimer = setTimeout(tick, 5000);
+    }
+
+    function stopPolling_() {
+      if (state.pollTimer) {
+        clearTimeout(state.pollTimer);
+        state.pollTimer = null;
+      }
+    }
+
+    /* ---------- TASK MODAL & PER-DIVISION LOCKING ---------- */
+    async function openTaskModal_(key, scope) {
+      const task = state.tasks.find((t) => taskKey_(t.category, t.name) === key);
+      if (!task) return;
+
+      if (canWrite_()) {
+        const localBlocker = findLockBlocker_(key, scope);
+        if (localBlocker) {
+          soShowToast(`Task is currently edited by ${localBlocker.by} (${localBlocker.part}).`, 'error');
+          return;
+        }
+        const lockRes = await runGas_('lockWebTask', state.project, state.sprint, key, scope, state.sid, getToken_());
+        state.locks = lockRes.locks || state.locks;
+        if (!lockRes.ok && lockRes.conflict) {
+          soShowToast(`Locked by ${lockRes.conflict.by} (${lockRes.conflict.part}).`, 'error');
+          renderBoard_();
+          return;
+        }
+      }
+
+      state.modal = {
+        open: true,
+        taskKey: key,
+        scope,
+        originalTask: JSON.parse(JSON.stringify(task))
+      };
+      renderTaskModalBody_(task, scope);
+      document.getElementById('taskModal').classList.add('is-open');
+    }
+
+    function renderTaskModalBody_(task, scope) {
+      const isWhole = scope === '*';
+      const writable = canWrite_();
+      document.getElementById('taskModalTitle').textContent = task.name;
+      document.getElementById('taskModalScopeNote').textContent = isWhole
+        ? 'Editing all divisions & general metadata'
+        : `Focused lock: ${scope} only`;
+      document.getElementById('expandAllDivsBtn').hidden = !writable || isWhole;
+      document.getElementById('deleteTaskModalBtn').hidden = !writable || !isWhole;
+
+      const body = document.getElementById('taskModalBody');
+      const orderedDivs = isWhole
+        ? DIVISIONS
+        : [scope].concat(DIVISIONS.filter((d) => d !== scope));
+
+      const genDisabled = !writable || !isWhole ? 'disabled' : '';
+      let html = `
+        <div style="display:grid;grid-template-columns:160px 1fr auto;gap:8px;align-items:end;">
+          <label class="spb-field"><span>Category</span><input id="tmCat" class="so-input" value="${soEscapeHtml(task.category)}" ${genDisabled}></label>
+          <label class="spb-field"><span>Task Name</span><input id="tmName" class="so-input" value="${soEscapeHtml(task.name)}" ${genDisabled}></label>
+          <label style="display:flex;align-items:center;gap:6px;padding-bottom:8px;"><input id="tmPicked" type="checkbox" ${task.picked ? 'checked' : ''} ${genDisabled}><span>Picked</span></label>
+        </div>
+      `;
+
+      html += orderedDivs.map((div) => {
+        const det = task.divisions && task.divisions[div];
+        const enabledDiv = Boolean(det);
+        const divEditable = writable && (isWhole || div === scope);
+        const disAttr = divEditable ? '' : 'disabled';
+        const people = (state.assignees[div] || []).slice();
+        if (det && det.assignee && people.indexOf(det.assignee) < 0) people.unshift(det.assignee);
+
+        return `
+          <div class="spb-div-box${divEditable ? '' : ' is-disabled'}">
+            <label style="display:flex;align-items:center;gap:8px;font-weight:600;">
+              <input type="checkbox" class="tm-div-enable" data-div="${soEscapeHtml(div)}" ${enabledDiv ? 'checked' : ''} ${disAttr}>
+              <span>${soEscapeHtml(div)}</span>
+            </label>
+            <div class="spb-div-grid">
+              <label class="spb-field">
+                <span>Assignee</span>
+                <select class="so-input tm-div-assignee" data-div="${soEscapeHtml(div)}" ${disAttr}>
+                  <option value="">Unassigned</option>
+                  ${people.map((name) => `<option value="${soEscapeHtml(name)}"${det && det.assignee === name ? ' selected' : ''}>${soEscapeHtml(name)}</option>`).join('')}
+                </select>
+              </label>
+              <label class="spb-field">
+                <span>Points</span>
+                <input class="so-input tm-div-point" type="number" min="0" step="0.5" data-div="${soEscapeHtml(div)}" value="${det && det.point !== null && det.point !== undefined ? soEscapeHtml(det.point) : ''}" ${disAttr}>
+              </label>
+            </div>
+            <label class="spb-field" style="margin-top:8px;">
+              <span>Definition of Done (DoD)</span>
+              <input class="so-input tm-div-dod" data-div="${soEscapeHtml(div)}" value="${det ? soEscapeHtml(det.dod) : ''}" ${disAttr}>
+            </label>
+          </div>
+        `;
+      }).join('');
+
+      body.innerHTML = html;
+    }
+
+    async function closeTaskModal_() {
+      document.getElementById('taskModal').classList.remove('is-open');
+      if (state.modal.open && state.modal.taskKey && canWrite_()) {
+        const key = state.modal.taskKey;
+        const scope = state.modal.scope;
+        state.modal.open = false;
+        try {
+          const res = await runGas_('releaseWebTask', state.project, state.sprint, key, scope, state.sid, getToken_());
+          state.locks = res.locks || state.locks;
+          renderBoard_();
+        } catch (err) {}
+      }
+      state.modal.open = false;
+    }
+
+    function applyModalToLocalTask_() {
+      const orig = state.modal.originalTask;
+      const idx = state.tasks.findIndex((t) => taskKey_(t.category, t.name) === state.modal.taskKey);
+      if (idx < 0 || !orig) return null;
+
+      const updated = JSON.parse(JSON.stringify(state.tasks[idx]));
+      if (state.modal.scope === '*') {
+        updated.category = document.getElementById('tmCat').value.trim();
+        updated.name = document.getElementById('tmName').value.trim();
+        updated.picked = document.getElementById('tmPicked').checked;
+      }
+
+      const divsToRead = state.modal.scope === '*' ? DIVISIONS : [state.modal.scope];
+      divsToRead.forEach((div) => {
+        const enabled = document.querySelector(`.tm-div-enable[data-div="${div}"]`).checked;
+        if (!enabled) {
+          delete updated.divisions[div];
+        } else {
+          const ptRaw = document.querySelector(`.tm-div-point[data-div="${div}"]`).value;
+          updated.divisions[div] = {
+            assignee: document.querySelector(`.tm-div-assignee[data-div="${div}"]`).value,
+            dod: document.querySelector(`.tm-div-dod[data-div="${div}"]`).value.trim(),
+            point: ptRaw === '' ? null : Number(ptRaw)
+          };
+        }
+      });
+
+      state.tasks[idx] = updated;
+      return { before: orig, after: updated };
+    }
+
+    /* ---------- UNDO / REDO ---------- */
+    function runUndoRedo_(direction) {
+      const u = currentUndoState_();
+      const stack = direction === 'redo' ? u.future : u.past;
+      if (!stack.length) return;
+
+      const step = stack[stack.length - 1];
+      const working = JSON.parse(JSON.stringify(state.tasks));
+
+      for (let i = 0; i < step.items.length; i++) {
+        const item = step.items[i];
+        const source = direction === 'redo' ? item.before : item.after;
+        const target = direction === 'redo' ? item.after : item.before;
+
+        if (source) {
+          const k = taskKey_(source.category, source.name);
+          if (findLockBlocker_(k, '*')) {
+            soShowToast('Cannot undo while another teammate is editing this task.', 'error');
+            return;
+          }
+          const idx = working.findIndex((t) => taskKey_(t.category, t.name) === k);
+          if (idx < 0) {
+            stack.pop();
+            soShowToast('Undo skipped — task was removed by another teammate.', 'info');
+            renderBoard_();
+            return;
+          }
+          if (!target) working.splice(idx, 1);
+          else working[idx] = JSON.parse(JSON.stringify(target));
+        } else if (target) {
+          working.push(JSON.parse(JSON.stringify(target)));
+        }
+      }
+
+      if (direction === 'undo') {
+        u.future.push(u.past.pop());
+      } else {
+        u.past.push(u.future.pop());
+      }
+      state.tasks = working;
+      scheduleSync_(null);
+    }
+
+    /* ---------- EVENT DELEGATION ---------- */
+    document.addEventListener('click', async (event) => {
+      state.lastActivityAt = Date.now();
+      const btn = event.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-action');
+
+      if (action === 'submit-auth') { submitAuth_(); return; }
+      if (action === 'open-project') { openBoard_(btn.getAttribute('data-code'), ''); return; }
+      if (action === 'go-home') { renderHome_(); return; }
+      if (action === 'close-modal') {
+        document.getElementById(btn.getAttribute('data-modal')).classList.remove('is-open');
+        return;
+      }
+      if (action === 'refresh-board') { openBoard_(state.project, state.sprint); return; }
+
+      if (action === 'quick-add') {
+        const cat = document.getElementById('quickCatInput').value.trim() || 'Feature';
+        const name = document.getElementById('quickNameInput').value.trim();
+        const div = document.getElementById('quickDivSelect').value;
+        if (!name) { soShowToast('Enter a task name.', 'error'); return; }
+        const dup = state.tasks.some((t) => taskKey_(t.category, t.name) === taskKey_(cat, name));
+        if (dup) { soShowToast('A task with that category and name already exists.', 'error'); return; }
+
+        const newTask = {
+          id: 't_' + Date.now(),
+          category: cat,
+          name,
+          picked: false,
+          divisions: div ? { [div]: { assignee: '', dod: '', point: null } } : {},
+          order: state.tasks.length
+        };
+        state.tasks.push(newTask);
+        document.getElementById('quickNameInput').value = '';
+        scheduleSync_({ label: `Add "${name}"`, items: [{ before: null, after: newTask }] });
+        return;
+      }
+
+      if (action === 'toggle-pick') {
+        const key = btn.getAttribute('data-key');
+        const blocker = findLockBlocker_(key, '*');
+        if (blocker) {
+          soShowToast(`Task is locked by ${blocker.by}.`, 'error');
+          return;
+        }
+        const task = state.tasks.find((t) => taskKey_(t.category, t.name) === key);
+        if (!task) return;
+        const before = JSON.parse(JSON.stringify(task));
+        task.picked = !task.picked;
+        scheduleSync_({ label: `${task.picked ? 'Pick' : 'Unpick'} "${task.name}"`, items: [{ before, after: JSON.parse(JSON.stringify(task)) }] });
+        return;
+      }
+
+      if (action === 'edit-task') {
+        openTaskModal_(btn.getAttribute('data-key'), btn.getAttribute('data-div'));
+        return;
+      }
+
+      if (action === 'expand-all-divisions') {
+        const res = await runGas_('lockWebTask', state.project, state.sprint, state.modal.taskKey, '*', state.sid, getToken_());
+        state.locks = res.locks || state.locks;
+        if (!res.ok && res.conflict) {
+          soShowToast(`Cannot expand: ${res.conflict.by} is editing ${res.conflict.part}.`, 'error');
+          return;
+        }
+        applyModalToLocalTask_();
+        state.modal.scope = '*';
+        const cur = state.tasks.find((t) => taskKey_(t.category, t.name) === state.modal.taskKey);
+        renderTaskModalBody_(cur, '*');
+        return;
+      }
+
+      if (action === 'save-task-modal') {
+        const diff = applyModalToLocalTask_();
+        await closeTaskModal_();
+        if (diff) scheduleSync_({ label: `Edit "${diff.after.name}"`, items: [diff] });
+        return;
+      }
+
+      if (action === 'delete-modal-task') {
+        const idx = state.tasks.findIndex((t) => taskKey_(t.category, t.name) === state.modal.taskKey);
+        if (idx >= 0) {
+          const removed = state.tasks.splice(idx, 1)[0];
+          await closeTaskModal_();
+          scheduleSync_({ label: `Delete "${removed.name}"`, items: [{ before: removed, after: null }] });
+        }
+        return;
+      }
+
+      if (action === 'close-task-modal') { closeTaskModal_(); return; }
+      if (action === 'undo') { runUndoRedo_('undo'); return; }
+      if (action === 'redo') { runUndoRedo_('redo'); return; }
+
+      if (action === 'open-target-build') {
+        const tb = state.targetBuilds.find((b) => b.sprint.toLowerCase() === state.sprint.toLowerCase()) || {};
+        document.getElementById('tbVersionInput').value = tb.targetVersion || '';
+        document.getElementById('tbDateInput').value = tb.releaseDate || '';
+        document.getElementById('tbGoalsInput').value = tb.goals || '';
+        document.getElementById('tbNotesInput').value = tb.notes || '';
+        document.getElementById('targetBuildModal').classList.add('is-open');
+        return;
+      }
+
+      if (action === 'save-target-build') {
+        const payload = {
+          sprint: state.sprint,
+          project: state.project,
+          targetVersion: document.getElementById('tbVersionInput').value,
+          releaseDate: document.getElementById('tbDateInput').value,
+          goals: document.getElementById('tbGoalsInput').value,
+          notes: document.getElementById('tbNotesInput').value
+        };
+        document.getElementById('targetBuildModal').classList.remove('is-open');
+        const done = soTrackLoading('tb', 'Saving Target Build...');
+        try {
+          const res = await runGas_('saveWebTargetBuild', payload, getToken_());
+          state.targetBuilds = res.targetBuilds || state.targetBuilds;
+          soShowToast('Target Build saved.', 'success');
+        } catch (err) {
+          soShowToast(err.message, 'error');
+        } finally {
+          done();
+        }
+        return;
+      }
+
+      if (action === 'open-refs') {
+        const ref = state.referenceLinks[state.project];
+        const body = document.getElementById('refsModalBody');
+        if (!ref) {
+          body.innerHTML = '<div class="so-menu-meta">No reference links configured for this project.</div>';
+        } else {
+          body.innerHTML = `
+            <div class="spb-form-stack">
+              ${ref.image ? `<div><strong>Roadmap / Preview:</strong> <a href="${soEscapeHtml(ref.image)}" target="_blank" rel="noopener noreferrer">${soEscapeHtml(ref.image)}</a></div>` : ''}
+              ${ref.feedback ? `<div><strong>Feedback Form:</strong> <a href="${soEscapeHtml(ref.feedback)}" target="_blank" rel="noopener noreferrer">${soEscapeHtml(ref.feedback)}</a></div>` : ''}
+              ${ref.polish ? `<div><strong>Bug &amp; Polish Sheet:</strong> <a href="${soEscapeHtml(ref.polish)}" target="_blank" rel="noopener noreferrer">${soEscapeHtml(ref.polish)}</a></div>` : ''}
+            </div>
+          `;
+        }
+        document.getElementById('refsModal').classList.add('is-open');
+        return;
+      }
+
+      if (action === 'open-search') {
+        document.getElementById('globalSearchInput').value = '';
+        document.getElementById('globalSearchResults').innerHTML = '';
+        document.getElementById('searchModal').classList.add('is-open');
+        return;
+      }
+
+      if (action === 'run-search') {
+        const q = document.getElementById('globalSearchInput').value.trim();
+        const done = soTrackLoading('search', 'Searching sprints...');
+        try {
+          const res = await runGas_('searchWebSprintTasks', q, state.project, getToken_());
+          const out = document.getElementById('globalSearchResults');
+          out.innerHTML = (res.matches || []).map((m) => `
+            <div class="spb-div-box" style="margin-bottom:8px;">
+              <div><strong>${soEscapeHtml(m.task.name)}</strong> <span class="spb-cat-tag">${soEscapeHtml(m.task.category)}</span></div>
+              <div class="so-menu-meta">${soEscapeHtml(m.project)} · ${soEscapeHtml(m.sprint)} · ${m.task.picked ? 'Picked' : 'Not Pick'}</div>
+            </div>
+          `).join('') || '<div class="so-menu-meta">No matching tasks found.</div>';
+        } catch (err) {
+          soShowToast(err.message, 'error');
+        } finally {
+          done();
+        }
+        return;
+      }
+
+      if (action === 'open-new-sprint') {
+        document.getElementById('newSprintNameInput').value = `Sprint ${state.sprints.length + 1}`;
+        document.getElementById('newSprintModal').classList.add('is-open');
+        return;
+      }
+
+      if (action === 'create-sprint') {
+        const name = document.getElementById('newSprintNameInput').value.trim();
+        if (!name) { soShowToast('Enter a Sprint name.', 'error'); return; }
+        document.getElementById('newSprintModal').classList.remove('is-open');
+        await openBoard_(state.project, name);
+        scheduleSync_(null);
+      }
+    });
+
+    document.getElementById('projectSelect').addEventListener('change', (e) => {
+      openBoard_(e.target.value, '');
+    });
+
+    document.getElementById('sprintSelect').addEventListener('change', (e) => {
+      openBoard_(state.project, e.target.value);
+    });
+
+    document.getElementById('authCodeInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitAuth_();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      state.lastActivityAt = Date.now();
+      const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
+      if (document.querySelector('.so-modal-backdrop.is-open')) return;
+      if (document.getElementById('boardView').hidden || !canWrite_()) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); runUndoRedo_('undo'); }
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); runUndoRedo_('redo'); }
+    });
+
+    window.addEventListener('DOMContentLoaded', bootstrap_);
+  })();
+</script>

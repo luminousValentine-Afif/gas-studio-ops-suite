@@ -1,0 +1,7 @@
+id,label,title,description,buttonText,url,status
+"portal","Home","StudioOps Portal","Central launcher for all Northstar Indie Works internal tools.","Open StudioOps Portal","https://script.google.com/macros/s/YOUR_PORTAL_DEPLOYMENT_ID/exec","active"
+"sprint","Sprint Management","Sprint Plan Board","Collaborative multi-project sprint board with per-division locking and 3-way conflict resolution.","Open Sprint Plan Board","https://script.google.com/macros/s/YOUR_SPRINT_DEPLOYMENT_ID/exec","active"
+"datamanager","LiveOps CMS","Data Manager","Schema-driven LiveOps configuration manager with JSON diff preview and Firestore publishing.","Open Data Manager","https://script.google.com/macros/s/YOUR_DATA_MANAGER_DEPLOYMENT_ID/exec","active"
+"daily","Daily Tracking","Daily Report","Daily standup logger with automated sprint evaluation rollups and leave tracking.","Coming Soon","","coming_soon"
+"assets","Asset Library","Asset Library","Game asset naming validator, resolution checker, and Drive archive browser.","Coming Soon","","coming_soon"
+"admin","Administration","Admin Console","Centralized RBAC, project directory, and access code manager.","Coming Soon","","coming_soon"

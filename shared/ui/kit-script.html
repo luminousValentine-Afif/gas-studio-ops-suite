@@ -1,0 +1,197 @@
+<div id="soLoadingOverlay" class="so-loading-overlay" role="status" aria-live="polite" aria-hidden="true">
+  <div class="so-loading-box">
+    <div class="so-spinner" aria-hidden="true"></div>
+    <div id="soLoadingLabel">Loading StudioOps...</div>
+  </div>
+</div>
+
+<div id="soToastWrap" class="so-toast-wrap" aria-live="polite" aria-atomic="true"></div>
+
+<script>
+  (function () {
+    const DARK_THEMES = { dark: true, midnight: true, neon: true };
+    const ALL_THEMES = [
+      { id: 'light', label: 'Light (Mono)' },
+      { id: 'ocean', label: 'Ocean' },
+      { id: 'grape', label: 'Grape' },
+      { id: 'aurora', label: 'Aurora' },
+      { id: 'dark', label: 'Dark (Mono)' },
+      { id: 'midnight', label: 'Midnight' },
+      { id: 'neon', label: 'Neon' }
+    ];
+
+    const loadingState = {
+      activeKeys: {},
+      manualCount: 0,
+      safetyTimer: null
+    };
+
+    function soEscapeHtml(value) {
+      return String(value === null || value === undefined ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function soShowToast(message, type, durationMs) {
+      const wrap = document.getElementById('soToastWrap');
+      if (!wrap || !message) return;
+
+      const el = document.createElement('div');
+      const kind = type === 'success' || type === 'error' || type === 'info' ? `is-${type}` : '';
+      el.className = `so-toast ${kind}`.trim();
+      el.textContent = String(message);
+      wrap.appendChild(el);
+
+      const ttl = typeof durationMs === 'number' && durationMs > 0 ? durationMs : 3500;
+      setTimeout(() => {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }, ttl);
+    }
+
+    function syncLoadingDom_(label) {
+      const overlay = document.getElementById('soLoadingOverlay');
+      const textEl = document.getElementById('soLoadingLabel');
+      if (!overlay) return;
+
+      const keys = Object.keys(loadingState.activeKeys);
+      const isActive = loadingState.manualCount > 0 || keys.length > 0;
+      overlay.classList.toggle('is-open', isActive);
+      overlay.setAttribute('aria-hidden', isActive ? 'false' : 'true');
+
+      if (textEl && isActive) {
+        const currentLabel = label || (keys.length ? loadingState.activeKeys[keys[0]] : '') || 'Loading...';
+        textEl.textContent = currentLabel;
+      }
+    }
+
+    function soShowLoading(label, options) {
+      loadingState.manualCount++;
+      syncLoadingDom_(label);
+
+      const opts = options || {};
+      const timeoutMs = typeof opts.timeoutMs === 'number' ? opts.timeoutMs : 10000;
+      if (loadingState.safetyTimer) clearTimeout(loadingState.safetyTimer);
+
+      if (timeoutMs > 0) {
+        loadingState.safetyTimer = setTimeout(() => {
+          loadingState.manualCount = 0;
+          loadingState.activeKeys = {};
+          syncLoadingDom_();
+          soShowToast('Some data is still loading in the background.', 'info');
+        }, timeoutMs);
+      }
+    }
+
+    function soHideLoading() {
+      loadingState.manualCount = Math.max(0, loadingState.manualCount - 1);
+      if (loadingState.manualCount === 0 && Object.keys(loadingState.activeKeys).length === 0 && loadingState.safetyTimer) {
+        clearTimeout(loadingState.safetyTimer);
+        loadingState.safetyTimer = null;
+      }
+      syncLoadingDom_();
+    }
+
+    function soTrackLoading(key, label, options) {
+      const trackKey = String(key || `task_${Date.now()}`);
+      loadingState.activeKeys[trackKey] = label || 'Loading...';
+      syncLoadingDom_(label);
+
+      const opts = options || {};
+      const timeoutMs = typeof opts.timeoutMs === 'number' ? opts.timeoutMs : 10000;
+      if (loadingState.safetyTimer) clearTimeout(loadingState.safetyTimer);
+
+      if (timeoutMs > 0) {
+        loadingState.safetyTimer = setTimeout(() => {
+          loadingState.activeKeys = {};
+          loadingState.manualCount = 0;
+          syncLoadingDom_();
+        }, timeoutMs);
+      }
+
+      let finished = false;
+      return function done() {
+        if (finished) return;
+        finished = true;
+        delete loadingState.activeKeys[trackKey];
+        if (loadingState.manualCount === 0 && Object.keys(loadingState.activeKeys).length === 0 && loadingState.safetyTimer) {
+          clearTimeout(loadingState.safetyTimer);
+          loadingState.safetyTimer = null;
+        }
+        syncLoadingDom_();
+      };
+    }
+
+    function soBuildSkeletonCards(count) {
+      const n = Math.max(1, Number(count) || 3);
+      let html = '';
+      for (let i = 0; i < n; i++) {
+        html += '<div class="so-skeleton-card" aria-hidden="true"></div>';
+      }
+      return html;
+    }
+
+    let modalA11yBound = false;
+    function soInitModalA11y() {
+      if (modalA11yBound) return;
+      modalA11yBound = true;
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        const openModals = Array.from(document.querySelectorAll('.so-modal-backdrop.is-open, [data-so-modal].is-open'));
+        if (openModals.length === 0) return;
+
+        const topModal = openModals[openModals.length - 1];
+        const closeBtn = topModal.querySelector('[data-so-modal-close]');
+        if (closeBtn) {
+          closeBtn.click();
+        } else {
+          topModal.classList.remove('is-open');
+        }
+      });
+    }
+
+    function soApplyTheme(themeId, storageKey) {
+      const valid = ALL_THEMES.some((t) => t.id === themeId) ? themeId : 'light';
+      document.body.setAttribute('data-theme', valid);
+      document.body.classList.toggle('dark-mode', Boolean(DARK_THEMES[valid]));
+      if (storageKey) {
+        try { localStorage.setItem(storageKey, valid); } catch (err) {}
+      }
+      return valid;
+    }
+
+    function soGetSavedTheme(storageKey) {
+      try {
+        const saved = storageKey ? localStorage.getItem(storageKey) : '';
+        return ALL_THEMES.some((t) => t.id === saved) ? saved : 'light';
+      } catch (err) {
+        return 'light';
+      }
+    }
+
+    window.soEscapeHtml = soEscapeHtml;
+    window.soShowToast = soShowToast;
+    window.soShowLoading = soShowLoading;
+    window.soHideLoading = soHideLoading;
+    window.soTrackLoading = soTrackLoading;
+    window.soBuildSkeletonCards = soBuildSkeletonCards;
+    window.soInitModalA11y = soInitModalA11y;
+    window.soApplyTheme = soApplyTheme;
+    window.soGetSavedTheme = soGetSavedTheme;
+    window.StudioOpsKit = {
+      THEMES: ALL_THEMES,
+      escapeHtml: soEscapeHtml,
+      showToast: soShowToast,
+      showLoading: soShowLoading,
+      hideLoading: soHideLoading,
+      trackLoading: soTrackLoading,
+      buildSkeletonCards: soBuildSkeletonCards,
+      initModalA11y: soInitModalA11y,
+      applyTheme: soApplyTheme,
+      getSavedTheme: soGetSavedTheme
+    };
+  })();
+</script>

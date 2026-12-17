@@ -1,0 +1,921 @@
+<script>
+  (function () {
+    const AUTH_TOKEN_KEY = 'studioops_dm_auth_token';
+    const CACHE_KEY_PREFIX = 'studioops_dm_snapshot_v1:';
+
+    const appState = {
+      token: '',
+      session: null,
+      authEnabled: true,
+      config: null,
+      projects: [],
+      projectCode: '',
+      snapshot: null,
+      viewMode: 'type', // 'type' | 'list' | 'log'
+      activeTypeId: '',
+      activeTab: 'data', // 'data' | 'structure' | 'json' | 'automation'
+      activeListId: '',
+      searchByType: {},
+      selectedKeysByType: {},
+      diffByType: {},
+      logEntries: [],
+      editingRecordId: null,
+      modalDirty: false,
+      saveQueue: Promise.resolve(),
+      pendingSaves: 0,
+      epoch: 0
+    };
+
+    function getAuthToken_() {
+      if (!appState.token) {
+        try { appState.token = localStorage.getItem(AUTH_TOKEN_KEY) || ''; } catch (err) {}
+      }
+      return appState.token;
+    }
+
+    function setAuthToken_(token) {
+      appState.token = token || '';
+      try {
+        if (appState.token) localStorage.setItem(AUTH_TOKEN_KEY, appState.token);
+        else localStorage.removeItem(AUTH_TOKEN_KEY);
+      } catch (err) {}
+    }
+
+    function canWrite_() {
+      return Boolean(appState.session && (appState.session.role === 'Admin' || appState.session.role === 'Editor'));
+    }
+
+    function setSaveStatus_(state, text) {
+      const el = document.getElementById('saveStatus');
+      if (!el) return;
+      el.setAttribute('data-state', state);
+      el.textContent = text;
+    }
+
+    function enqueueWrite_(label, serverFn) {
+      appState.pendingSaves++;
+      setSaveStatus_('saving', `Saving (${appState.pendingSaves})...`);
+
+      appState.saveQueue = appState.saveQueue
+        .then(() => serverFn())
+        .then((res) => {
+          appState.pendingSaves = Math.max(0, appState.pendingSaves - 1);
+          if (res && res.snapshot) applySnapshot_(res.snapshot);
+          if (appState.pendingSaves === 0) setSaveStatus_('saved', 'All changes saved');
+          if (label) soShowToast(label, 'success');
+          return res;
+        })
+        .catch((err) => {
+          appState.pendingSaves = Math.max(0, appState.pendingSaves - 1);
+          setSaveStatus_('error', 'Save failed');
+          soShowToast(err && err.message ? err.message : 'Save failed', 'error');
+        });
+
+      return appState.saveQueue;
+    }
+
+    function runGas_(method, ...args) {
+      return new Promise((resolve, reject) => {
+        const runner = google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler((err) => reject(new Error(err && err.message ? err.message : String(err))));
+        runner[method].apply(runner, args);
+      });
+    }
+
+    /* ---------- AUTH FLOW ---------- */
+    function showAuthOverlay_(msg) {
+      document.getElementById('authOverlay').classList.remove('is-hidden');
+      document.getElementById('homeView').hidden = true;
+      document.getElementById('workspaceView').hidden = true;
+      document.getElementById('authErrorMessage').textContent = msg || '';
+      StudioOpsTopbar.setLogout(null);
+    }
+
+    function hideAuthOverlay_() {
+      document.getElementById('authOverlay').classList.add('is-hidden');
+    }
+
+    function configureLogout_() {
+      if (!appState.authEnabled) {
+        StudioOpsTopbar.setLogout(null);
+        return;
+      }
+      StudioOpsTopbar.setLogout({
+        onLogout: function () {
+          if (appState.pendingSaves > 0) {
+            soShowToast('Wait for pending saves to finish before signing out.', 'info');
+            return false;
+          }
+          setAuthToken_('');
+          try { sessionStorage.clear(); } catch (err) {}
+          return true;
+        }
+      });
+    }
+
+    async function bootstrapApp_() {
+      soInitModalA11y();
+      const done = soTrackLoading('boot', 'Checking StudioOps session...', { timeoutMs: 0 });
+      try {
+        const authState = await runGas_('getWebAuthState');
+        appState.authEnabled = authState.authEnabled !== false;
+
+        if (!appState.authEnabled) {
+          await handleAuthenticated_('');
+          return;
+        }
+
+        const saved = getAuthToken_();
+        if (!saved) {
+          showAuthOverlay_('');
+          return;
+        }
+
+        const check = await runGas_('checkWebAuthSession', saved);
+        if (!check || !check.success) {
+          setAuthToken_('');
+          showAuthOverlay_('');
+          return;
+        }
+
+        appState.session = check.session;
+        await handleAuthenticated_(saved);
+      } catch (err) {
+        showAuthOverlay_(err.message);
+      } finally {
+        done();
+      }
+    }
+
+    async function submitAuth_() {
+      const code = document.getElementById('authCodeInput').value;
+      const errEl = document.getElementById('authErrorMessage');
+      errEl.textContent = '';
+
+      const done = soTrackLoading('auth', 'Verifying access code...');
+      try {
+        const res = await runGas_('verifyWebAccessCode', code);
+        if (!res || !res.success) {
+          errEl.textContent = (res && res.message) || 'Invalid access code.';
+          return;
+        }
+        appState.session = res.session;
+        appState.authEnabled = res.authEnabled !== false;
+        setAuthToken_(res.token || '');
+        document.getElementById('authCodeInput').value = '';
+        await handleAuthenticated_(res.token || '');
+      } catch (err) {
+        errEl.textContent = err.message;
+      } finally {
+        done();
+      }
+    }
+
+    async function handleAuthenticated_(token) {
+      hideAuthOverlay_();
+      configureLogout_();
+
+      if (window.INITIAL_PROJECT) {
+        await openProject_(window.INITIAL_PROJECT);
+        return;
+      }
+
+      const home = await runGas_('getDataManagerHome', token);
+      appState.session = home.session;
+      appState.config = home.config;
+      appState.projects = home.projects || [];
+      renderHome_();
+    }
+
+    /* ---------- HOME & PROJECT SWITCHING ---------- */
+    function renderHome_() {
+      document.getElementById('homeView').hidden = false;
+      document.getElementById('workspaceView').hidden = true;
+
+      const grid = document.getElementById('homeProjectGrid');
+      if (!appState.projects.length) {
+        grid.innerHTML = '<div class="dm-empty">No active projects found in Auth Spreadsheet.</div>';
+        return;
+      }
+
+      grid.innerHTML = appState.projects.map((p) => {
+        const fbStatus = p.firebaseReady
+          ? `<span class="dm-badge is-ok">Firebase: ${soEscapeHtml(p.firebaseProjectId)}</span>`
+          : '<span class="dm-badge is-warn">Firebase ID not set</span>';
+        return `
+          <article class="dm-project-card so-card">
+            <div>
+              <span class="dm-code-pill">${soEscapeHtml(p.label)}</span>
+              <h2>${soEscapeHtml(p.name)}</h2>
+              <div class="dm-project-meta">${fbStatus}</div>
+            </div>
+            <button type="button" class="so-btn so-btn-primary" style="width:100%;justify-content:center;height:36px;" data-action="open-project" data-code="${soEscapeHtml(p.code)}">
+              Open Project
+            </button>
+          </article>
+        `;
+      }).join('');
+    }
+
+    async function openProject_(code) {
+      if (appState.pendingSaves > 0) {
+        soShowToast('Still saving changes...', 'info');
+        return;
+      }
+
+      const myEpoch = ++appState.epoch;
+      appState.projectCode = code;
+      document.getElementById('homeView').hidden = true;
+      document.getElementById('workspaceView').hidden = false;
+
+      // Render from sessionStorage cache instantly if available
+      try {
+        const cachedRaw = sessionStorage.getItem(CACHE_KEY_PREFIX + code);
+        if (cachedRaw) {
+          applySnapshot_(JSON.parse(cachedRaw));
+        }
+      } catch (err) {}
+
+      const done = !appState.snapshot ? soTrackLoading('project', `Loading ${code}...`) : () => {};
+      try {
+        const res = await runGas_('getProjectSnapshot', code, getAuthToken_());
+        if (myEpoch !== appState.epoch) return;
+        appState.session = res.session;
+        appState.config = res.config;
+        appState.projects = res.projects || [];
+        applySnapshot_(res.snapshot);
+      } catch (err) {
+        soShowToast(err.message, 'error');
+      } finally {
+        done();
+      }
+    }
+
+    function applySnapshot_(snapshot) {
+      appState.snapshot = snapshot;
+      try {
+        sessionStorage.setItem(CACHE_KEY_PREFIX + snapshot.project.code, JSON.stringify(snapshot));
+      } catch (err) {}
+
+      if (!appState.activeTypeId || !snapshot.types.some((t) => t.id === appState.activeTypeId)) {
+        appState.activeTypeId = snapshot.types[0] ? snapshot.types[0].id : '';
+      }
+      if (!appState.activeListId || !snapshot.lists.some((l) => l.id === appState.activeListId)) {
+        appState.activeListId = snapshot.lists[0] ? snapshot.lists[0].id : '';
+      }
+      renderWorkspace_();
+    }
+
+    /* ---------- RENDERING WORKSPACE ---------- */
+    function renderWorkspace_() {
+      const snap = appState.snapshot;
+      if (!snap) return;
+
+      const switcher = document.getElementById('projectSwitcher');
+      switcher.innerHTML = (appState.projects || []).map((p) =>
+        `<option value="${soEscapeHtml(p.code)}"${p.code === snap.project.code ? ' selected' : ''}>${soEscapeHtml(p.label)} — ${soEscapeHtml(p.name)}</option>`
+      ).join('');
+
+      const fbBadge = document.getElementById('firebaseBadge');
+      fbBadge.className = `dm-badge ${snap.project.firebaseReady ? 'is-ok' : 'is-warn'}`;
+      fbBadge.textContent = snap.project.firebaseReady
+        ? `Firestore: ${snap.project.firebaseProjectId}`
+        : 'Firestore not configured';
+
+      const sheetBtn = document.getElementById('sheetLinkBtn');
+      if (snap.spreadsheetUrl) {
+        sheetBtn.href = snap.spreadsheetUrl;
+        sheetBtn.hidden = false;
+      }
+
+      // Hide write controls for Viewer role
+      const writable = canWrite_();
+      document.querySelectorAll('[data-write-only]').forEach((el) => {
+        el.hidden = !writable;
+      });
+
+      renderSidebar_();
+      renderMainPanel_();
+    }
+
+    function renderSidebar_() {
+      const snap = appState.snapshot;
+      const typesHtml = snap.types.map((t) => {
+        const count = (snap.recordsByType[t.id] || []).length;
+        const active = appState.viewMode === 'type' && appState.activeTypeId === t.id ? ' is-active' : '';
+        return `<button type="button" class="dm-nav-item${active}" data-action="select-type" data-id="${soEscapeHtml(t.id)}"><span>${soEscapeHtml(t.name)}</span><span class="so-menu-meta">${count}</span></button>`;
+      }).join('');
+      document.getElementById('sidebarTypes').innerHTML = typesHtml || '<div class="so-menu-meta">No types yet</div>';
+
+      const listsHtml = snap.lists.map((l) => {
+        const active = appState.viewMode === 'list' && appState.activeListId === l.id ? ' is-active' : '';
+        return `<button type="button" class="dm-nav-item${active}" data-action="select-list" data-id="${soEscapeHtml(l.id)}"><span>${soEscapeHtml(l.name)}</span><span class="so-menu-meta">${l.items.length}</span></button>`;
+      }).join('');
+      document.getElementById('sidebarLists').innerHTML = listsHtml || '<div class="so-menu-meta">No choice lists</div>';
+    }
+
+    function renderMainPanel_() {
+      const main = document.getElementById('mainPanel');
+      if (appState.viewMode === 'log') {
+        renderLogView_(main);
+        return;
+      }
+      if (appState.viewMode === 'list') {
+        renderListView_(main);
+        return;
+      }
+
+      const snap = appState.snapshot;
+      const type = snap.types.find((t) => t.id === appState.activeTypeId);
+      if (!type) {
+        main.innerHTML = '<div class="dm-empty">Create your first Data Type from the sidebar to get started.</div>';
+        return;
+      }
+
+      const preview = snap.previewsByType[type.id] || { inSync: false, issues: [] };
+      const syncBadge = preview.inSync
+        ? '<span class="dm-badge is-ok">In Sync</span>'
+        : '<span class="dm-badge is-warn">Unpublished Changes</span>';
+
+      const tabs = [
+        { id: 'data', label: 'Data' },
+        { id: 'structure', label: 'Structure' },
+        { id: 'json', label: 'JSON & Publish' }
+      ];
+      if (type.schema.automation && type.schema.automation.kind) {
+        tabs.push({ id: 'automation', label: 'Automation' });
+      }
+
+      main.innerHTML = `
+        <div class="dm-main-head">
+          <div>
+            <h2>${soEscapeHtml(type.name)} <span class="dm-code-pill">${soEscapeHtml(type.id)}</span></h2>
+          </div>
+          <div>${syncBadge}</div>
+        </div>
+        <div class="dm-tabs">
+          ${tabs.map((tab) => `<button type="button" class="dm-tab${appState.activeTab === tab.id ? ' is-active' : ''}" data-action="switch-tab" data-tab="${tab.id}">${tab.label}</button>`).join('')}
+        </div>
+        <div id="tabBody"></div>
+      `;
+
+      const body = document.getElementById('tabBody');
+      if (appState.activeTab === 'data') renderDataTab_(body, type);
+      else if (appState.activeTab === 'structure') renderStructureTab_(body, type);
+      else if (appState.activeTab === 'json') renderJsonTab_(body, type);
+      else if (appState.activeTab === 'automation') renderAutomationTab_(body, type);
+    }
+
+    function formatCellDisplay_(field, value) {
+      if (value === null || value === undefined || value === '') return '—';
+      if (field.type === 'boolean') return value ? 'Yes' : 'No';
+      if (field.type === 'rewards' && Array.isArray(value)) {
+        const list = appState.snapshot.lists.find((l) => l.id === (field.optionSet || 'reward_types'));
+        return value.map((r) => {
+          const item = list ? list.items.find((it) => Number(it.id) === Number(r.reward)) : null;
+          const label = item ? item.name : `#${r.reward}`;
+          return `${label} x${r.amount}${r.itemId ? ` (${r.itemId})` : ''}`;
+        }).join(', ') || '—';
+      }
+      if (field.type === 'choice') {
+        const list = appState.snapshot.lists.find((l) => l.id === field.optionSet);
+        const item = list ? list.items.find((it) => String(it.id) === String(value)) : null;
+        return item ? `${item.name} (${value})` : String(value);
+      }
+      return String(value);
+    }
+
+    function renderDataTab_(container, type) {
+      const records = (appState.snapshot.recordsByType[type.id] || []).slice();
+      const query = (appState.searchByType[type.id] || '').trim().toLowerCase();
+      const writable = canWrite_();
+      const extras = type.schema.extras || [];
+
+      let extrasHtml = '';
+      if (extras.length > 0) {
+        extrasHtml = `
+          <div class="dm-extras-box">
+            <div style="font-weight:600;margin-bottom:8px;">Document Metadata</div>
+            <div class="dm-toolbar" style="margin-bottom:0;">
+              ${extras.map((ex) => `
+                <label class="dm-field" style="min-width:190px;">
+                  <span>${soEscapeHtml(ex.label)}</span>
+                  <input class="so-input dm-extra-input" data-extra-key="${soEscapeHtml(ex.key)}" value="${soEscapeHtml((type.extrasValues && type.extrasValues[ex.key]) || '')}">
+                </label>
+              `).join('')}
+              ${writable ? '<button type="button" class="so-btn so-btn-primary" data-action="save-extras">Save Metadata</button>' : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      const filtered = query
+        ? records.filter((rec) => type.schema.fields.some((f) => formatCellDisplay_(f, rec[f.key]).toLowerCase().includes(query)))
+        : records;
+
+      // Group records by YYYY-MM from _created
+      const groups = {};
+      filtered.forEach((rec) => {
+        const ym = rec._created ? rec._created.slice(0, 7) : 'Ungrouped';
+        if (!groups[ym]) groups[ym] = [];
+        groups[ym].push(rec);
+      });
+      const groupKeys = Object.keys(groups).sort().reverse();
+
+      const rowsHtml = groupKeys.map((ym) => {
+        const header = `<tr class="dm-group-row"><td colspan="${type.schema.fields.length + 2}">${soEscapeHtml(ym)} (${groups[ym].length})</td></tr>`;
+        const rows = groups[ym].map((rec) => `
+          <tr>
+            <td>#${rec._id}</td>
+            ${type.schema.fields.map((f) => `<td>${soEscapeHtml(formatCellDisplay_(f, rec[f.key]))}</td>`).join('')}
+            <td style="white-space:nowrap;">
+              ${writable ? `<button type="button" class="so-btn" data-action="edit-record" data-id="${rec._id}">Edit</button>
+              <button type="button" class="so-btn so-btn-danger" data-action="delete-record" data-id="${rec._id}">Delete</button>` : 'Read-only'}
+            </td>
+          </tr>
+        `).join('');
+        return header + rows;
+      }).join('');
+
+      container.innerHTML = `
+        ${extrasHtml}
+        <div class="dm-toolbar">
+          <input id="recordSearchInput" class="so-input dm-search" type="search" placeholder="Search records..." value="${soEscapeHtml(appState.searchByType[type.id] || '')}">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="so-menu-meta">${filtered.length} of ${records.length} record(s)</span>
+            ${writable ? '<button type="button" class="so-btn so-btn-primary" data-action="add-record">+ Add Record</button>' : ''}
+          </div>
+        </div>
+        <div class="dm-table-wrap">
+          <table class="dm-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                ${type.schema.fields.map((f) => `<th>${soEscapeHtml(f.label)}</th>`).join('')}
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml || '<tr><td colspan="99">No matching records.</td></tr>'}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderStructureTab_(container, type) {
+      const writable = canWrite_();
+      const fieldTypes = (appState.config && appState.config.fieldTypes) || [];
+      const rows = type.schema.fields.map((f, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><input class="so-input dm-st-label" data-idx="${idx}" value="${soEscapeHtml(f.label)}" ${writable ? '' : 'disabled'}></td>
+          <td><input class="so-input dm-st-key" data-idx="${idx}" value="${soEscapeHtml(f.key)}" ${writable ? '' : 'disabled'}></td>
+          <td>
+            <select class="so-input dm-st-type" data-idx="${idx}" ${writable ? '' : 'disabled'}>
+              ${fieldTypes.map((ft) => `<option value="${ft.key}"${ft.key === f.type ? ' selected' : ''}>${soEscapeHtml(ft.label)}</option>`).join('')}
+            </select>
+          </td>
+          <td><input type="checkbox" class="dm-st-req" data-idx="${idx}" ${f.required ? 'checked' : ''} ${writable ? '' : 'disabled'}></td>
+        </tr>
+      `).join('');
+
+      container.innerHTML = `
+        <div class="dm-table-wrap" style="margin-bottom:14px;">
+          <table class="dm-table">
+            <thead><tr><th>#</th><th>Label</th><th>JSON Key</th><th>Type</th><th>Required</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <div class="dm-toolbar">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <label class="dm-field"><span>List Key</span><input id="shapeListKey" class="so-input" value="${soEscapeHtml(type.schema.shape.listKey || 'items')}" ${writable ? '' : 'disabled'}></label>
+            <label class="dm-field"><span>Key Field</span><input id="shapeKeyField" class="so-input" value="${soEscapeHtml(type.schema.shape.keyField || '')}" ${writable ? '' : 'disabled'}></label>
+          </div>
+          ${writable ? `
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="so-btn so-btn-danger" data-action="delete-type">Delete Type</button>
+              <button type="button" class="so-btn so-btn-primary" data-action="save-structure">Save Structure</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderJsonTab_(container, type) {
+      const preview = appState.snapshot.previewsByType[type.id];
+      const diff = appState.diffByType[type.id];
+      const writable = canWrite_();
+
+      const issuesHtml = preview.issues.length
+        ? `<div class="dm-extras-box" style="border-color:var(--danger-border);"><strong>Publish Issues (${preview.issues.length})</strong><ul>${preview.issues.map((i) => `<li>${soEscapeHtml(i)}</li>`).join('')}</ul></div>`
+        : '';
+
+      let diffHtml = '';
+      if (diff) {
+        if (!diff.hasChanges) {
+          diffHtml = '<div class="dm-extras-box">Remote Firestore document matches local records (0 changes).</div>';
+        } else {
+          diffHtml = `
+            <div class="dm-table-wrap" style="margin-bottom:14px;">
+              <table class="dm-table">
+                <thead><tr><th>Change</th><th>Path</th><th>Remote</th><th>Local</th></tr></thead>
+                <tbody>
+                  ${diff.changes.map((c) => `
+                    <tr>
+                      <td><strong>${soEscapeHtml(c.kind)}</strong></td>
+                      <td><code>${soEscapeHtml(c.path)}</code></td>
+                      <td>${soEscapeHtml(JSON.stringify(c.before))}</td>
+                      <td>${soEscapeHtml(JSON.stringify(c.after))}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `;
+        }
+      }
+
+      container.innerHTML = `
+        <div class="dm-toolbar">
+          <div class="so-menu-meta">Target: <code>${soEscapeHtml(preview.path)}</code></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="so-btn" data-action="copy-json">Copy JSON</button>
+            <button type="button" class="so-btn" data-action="check-diff">Compare with Firestore</button>
+            ${writable ? `<button type="button" class="so-btn so-btn-primary" data-action="publish-type" ${preview.issues.length ? 'disabled' : ''}>Publish to Firestore</button>` : ''}
+          </div>
+        </div>
+        ${issuesHtml}
+        ${diffHtml}
+        <pre class="dm-code-box">${soEscapeHtml(preview.formattedJson)}</pre>
+      `;
+    }
+
+    function renderAutomationTab_(container, type) {
+      const writable = canWrite_();
+      container.innerHTML = `
+        <div class="dm-toolbar">
+          <div><strong>Daily Mission Scheduler (<code>${soEscapeHtml(type.schema.automation.kind)}</code>)</strong></div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="so-btn" data-action="preview-automation">Preview 7-Day Roll</button>
+            ${writable ? '<button type="button" class="so-btn so-btn-primary" data-action="run-automation">Generate &amp; Publish 7 Days</button>' : ''}
+          </div>
+        </div>
+        <div id="automationResultBox" class="dm-empty">Click "Preview 7-Day Roll" to test mission selection before publishing.</div>
+      `;
+    }
+
+    function renderListView_(container) {
+      const list = appState.snapshot.lists.find((l) => l.id === appState.activeListId);
+      if (!list) {
+        container.innerHTML = '<div class="dm-empty">Select a Choice List from the sidebar.</div>';
+        return;
+      }
+      const writable = canWrite_();
+      const rows = list.items.map((it, idx) => `
+        <tr>
+          <td><input class="so-input dm-li-id" data-idx="${idx}" value="${soEscapeHtml(it.id)}" ${writable ? '' : 'disabled'}></td>
+          <td><input class="so-input dm-li-name" data-idx="${idx}" value="${soEscapeHtml(it.name)}" ${writable ? '' : 'disabled'}></td>
+          <td><input type="checkbox" class="dm-li-active" data-idx="${idx}" ${it.active !== false ? 'checked' : ''} ${writable ? '' : 'disabled'}></td>
+        </tr>
+      `).join('');
+
+      container.innerHTML = `
+        <div class="dm-main-head">
+          <h2>${soEscapeHtml(list.name)} <span class="dm-code-pill">${soEscapeHtml(list.id)}</span></h2>
+          <div style="display:flex;gap:8px;">
+            ${writable ? '<button type="button" class="so-btn" data-action="add-list-item">+ Add Option</button>' : ''}
+            ${writable ? '<button type="button" class="so-btn so-btn-primary" data-action="save-list">Save List</button>' : ''}
+            ${writable ? '<button type="button" class="so-btn" data-action="publish-list">Publish List</button>' : ''}
+          </div>
+        </div>
+        <div class="dm-table-wrap">
+          <table class="dm-table">
+            <thead><tr><th>ID (${soEscapeHtml(list.idType)})</th><th>Name</th><th>Active</th></tr></thead>
+            <tbody id="listItemsTbody">${rows}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderLogView_(container) {
+      const writable = canWrite_();
+      const rows = (appState.logEntries || []).map((entry) => `
+        <tr>
+          <td>${soEscapeHtml(entry.timestamp)}</td>
+          <td>${soEscapeHtml(entry.actor)}</td>
+          <td>${soEscapeHtml(entry.action)}</td>
+          <td><code>${soEscapeHtml(entry.type)}</code></td>
+          <td>
+            ${entry.canRestore && writable
+              ? `<button type="button" class="so-btn" data-action="restore-log" data-row="${entry.row}">Restore</button>`
+              : ''}
+          </td>
+        </tr>
+      `).join('');
+
+      container.innerHTML = `
+        <div class="dm-main-head">
+          <h2>Change History</h2>
+          <button type="button" class="so-btn" data-action="open-log-view">Refresh</button>
+        </div>
+        <div class="dm-table-wrap">
+          <table class="dm-table">
+            <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Type</th><th>Restore</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="5">No changes recorded yet.</td></tr>'}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    /* ---------- MODALS & ACTIONS ---------- */
+    function openRecordModal_(record) {
+      const type = appState.snapshot.types.find((t) => t.id === appState.activeTypeId);
+      if (!type) return;
+
+      appState.editingRecordId = record ? record._id : null;
+      document.getElementById('recordModalTitle').textContent = record ? `Edit Record #${record._id}` : `Add ${type.name}`;
+
+      const body = document.getElementById('recordModalBody');
+      body.innerHTML = type.schema.fields.map((f) => {
+        const val = record ? record[f.key] : '';
+        if (f.type === 'boolean') {
+          return `<label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" class="dm-rec-input" data-key="${soEscapeHtml(f.key)}" ${val ? 'checked' : ''}><span>${soEscapeHtml(f.label)}</span></label>`;
+        }
+        if (f.type === 'choice') {
+          const list = appState.snapshot.lists.find((l) => l.id === f.optionSet);
+          const opts = (list ? list.items : []).filter((it) => it.active !== false || String(it.id) === String(val));
+          return `
+            <label class="dm-field">
+              <span>${soEscapeHtml(f.label)}</span>
+              <select class="so-input dm-rec-input" data-key="${soEscapeHtml(f.key)}">
+                <option value="">-- Select --</option>
+                ${opts.map((it) => `<option value="${soEscapeHtml(it.id)}"${String(it.id) === String(val) ? ' selected' : ''}>${soEscapeHtml(it.name)}</option>`).join('')}
+              </select>
+            </label>
+          `;
+        }
+        const rawText = f.type === 'rewards' ? JSON.stringify(val || []) : (val === null || val === undefined ? '' : val);
+        return `
+          <label class="dm-field">
+            <span>${soEscapeHtml(f.label)}</span>
+            <input class="so-input dm-rec-input" data-key="${soEscapeHtml(f.key)}" value="${soEscapeHtml(rawText)}">
+          </label>
+        `;
+      }).join('');
+
+      document.getElementById('recordModal').classList.add('is-open');
+    }
+
+    function collectRecordForm_() {
+      const type = appState.snapshot.types.find((t) => t.id === appState.activeTypeId);
+      const payload = appState.editingRecordId ? { _id: appState.editingRecordId } : {};
+      document.querySelectorAll('.dm-rec-input').forEach((input) => {
+        const key = input.getAttribute('data-key');
+        if (input.type === 'checkbox') payload[key] = input.checked;
+        else payload[key] = input.value;
+      });
+      return { typeId: type.id, payload };
+    }
+
+    document.addEventListener('click', async (event) => {
+      const btn = event.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-action');
+
+      if (action === 'submit-auth') { submitAuth_(); return; }
+      if (action === 'open-project') { openProject_(btn.getAttribute('data-code')); return; }
+      if (action === 'go-home') { renderHome_(); return; }
+      if (action === 'close-modal') {
+        document.getElementById(btn.getAttribute('data-modal')).classList.remove('is-open');
+        return;
+      }
+      if (action === 'select-type') {
+        appState.viewMode = 'type';
+        appState.activeTypeId = btn.getAttribute('data-id');
+        appState.activeTab = 'data';
+        renderWorkspace_();
+        return;
+      }
+      if (action === 'select-list') {
+        appState.viewMode = 'list';
+        appState.activeListId = btn.getAttribute('data-id');
+        renderWorkspace_();
+        return;
+      }
+      if (action === 'switch-tab') {
+        appState.activeTab = btn.getAttribute('data-tab');
+        renderMainPanel_();
+        return;
+      }
+      if (action === 'open-new-type') {
+        const sel = document.getElementById('newTypeStarterSelect');
+        const starters = (appState.config && appState.config.starts) || [];
+        sel.innerHTML = '<option value="">Blank Data Type</option>' +
+          starters.map((s) => `<option value="${soEscapeHtml(s.id)}">${soEscapeHtml(s.name)}</option>`).join('');
+        document.getElementById('newTypeNameInput').value = '';
+        document.getElementById('newTypeModal').classList.add('is-open');
+        return;
+      }
+      if (action === 'create-type') {
+        const name = document.getElementById('newTypeNameInput').value.trim();
+        const startFrom = document.getElementById('newTypeStarterSelect').value;
+        if (!name) { soShowToast('Enter a Data Type name.', 'error'); return; }
+        document.getElementById('newTypeModal').classList.remove('is-open');
+        enqueueWrite_(`Created "${name}"`, () => runGas_('createDataType', appState.projectCode, { name, startFrom }, getAuthToken_()))
+          .then((res) => { if (res && res.typeId) { appState.activeTypeId = res.typeId; appState.viewMode = 'type'; renderWorkspace_(); } });
+        return;
+      }
+      if (action === 'open-new-list') {
+        document.getElementById('newListNameInput').value = '';
+        document.getElementById('newListIdTypeSelect').value = 'number';
+        document.getElementById('newListModal').classList.add('is-open');
+        return;
+      }
+      if (action === 'create-list') {
+        const name = document.getElementById('newListNameInput').value.trim();
+        const idType = document.getElementById('newListIdTypeSelect').value;
+        if (!name) { soShowToast('Enter a Choice List name.', 'error'); return; }
+        const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'custom_list';
+        const starterItem = { id: idType === 'number' ? 1 : 'ITEM_1', name: 'Option 1', active: true };
+        document.getElementById('newListModal').classList.remove('is-open');
+        enqueueWrite_(`Created "${name}"`, () => runGas_('saveChoiceList', appState.projectCode, { id, name, idType, items: [starterItem] }, getAuthToken_()))
+          .then((res) => { if (res && res.listId) { appState.activeListId = res.listId; appState.viewMode = 'list'; renderWorkspace_(); } });
+        return;
+      }
+      if (action === 'add-record') { openRecordModal_(null); return; }
+      if (action === 'edit-record') {
+        const id = Number(btn.getAttribute('data-id'));
+        const rec = (appState.snapshot.recordsByType[appState.activeTypeId] || []).find((r) => r._id === id);
+        openRecordModal_(rec);
+        return;
+      }
+      if (action === 'save-record') {
+        const { typeId, payload } = collectRecordForm_();
+        document.getElementById('recordModal').classList.remove('is-open');
+        enqueueWrite_('Record saved', () => runGas_('saveDataRecord', appState.projectCode, typeId, payload, getAuthToken_()));
+        return;
+      }
+      if (action === 'delete-record') {
+        const id = Number(btn.getAttribute('data-id'));
+        enqueueWrite_(`Deleted record #${id}`, () => runGas_('deleteDataRecord', appState.projectCode, appState.activeTypeId, id, getAuthToken_()));
+        return;
+      }
+      if (action === 'save-extras') {
+        const extrasValues = {};
+        document.querySelectorAll('.dm-extra-input').forEach((inp) => {
+          extrasValues[inp.getAttribute('data-extra-key')] = inp.value;
+        });
+        enqueueWrite_('Metadata saved', () => runGas_('saveDataExtras', appState.projectCode, appState.activeTypeId, extrasValues, getAuthToken_()));
+        return;
+      }
+      if (action === 'save-structure') {
+        const type = appState.snapshot.types.find((t) => t.id === appState.activeTypeId);
+        const fields = type.schema.fields.map((f, idx) => ({
+          col: f.col,
+          label: document.querySelector(`.dm-st-label[data-idx="${idx}"]`).value,
+          key: document.querySelector(`.dm-st-key[data-idx="${idx}"]`).value,
+          type: document.querySelector(`.dm-st-type[data-idx="${idx}"]`).value,
+          required: document.querySelector(`.dm-st-req[data-idx="${idx}"]`).checked,
+          unique: f.unique,
+          min: f.min,
+          max: f.max,
+          optionSet: f.optionSet,
+          includeItemId: f.includeItemId,
+          minItems: f.minItems,
+          maxItems: f.maxItems,
+          auto: f.auto
+        }));
+        const shape = Object.assign({}, type.schema.shape, {
+          listKey: document.getElementById('shapeListKey').value,
+          keyField: document.getElementById('shapeKeyField').value
+        });
+        enqueueWrite_('Structure saved', () => runGas_('saveDataStructure', appState.projectCode, type.id, { fields, shape }, getAuthToken_()));
+        return;
+      }
+      if (action === 'delete-type') {
+        const id = appState.activeTypeId;
+        enqueueWrite_(`Deleted "${id}"`, () => runGas_('deleteDataType', appState.projectCode, id, getAuthToken_()));
+        return;
+      }
+      if (action === 'copy-json') {
+        const preview = appState.snapshot.previewsByType[appState.activeTypeId];
+        if (preview && navigator.clipboard) {
+          await navigator.clipboard.writeText(preview.formattedJson);
+          soShowToast('JSON copied to clipboard.', 'success');
+        }
+        return;
+      }
+      if (action === 'check-diff') {
+        const done = soTrackLoading('diff', 'Comparing with Firestore...');
+        try {
+          const res = await runGas_('getPublishDiff', appState.projectCode, appState.activeTypeId, getAuthToken_());
+          appState.diffByType[appState.activeTypeId] = res.diff;
+          renderMainPanel_();
+        } catch (err) {
+          soShowToast(err.message, 'error');
+        } finally {
+          done();
+        }
+        return;
+      }
+      if (action === 'publish-type') {
+        enqueueWrite_('Published to Firestore', () => runGas_('publishDataType', appState.projectCode, appState.activeTypeId, null, getAuthToken_()));
+        return;
+      }
+      if (action === 'preview-automation') {
+        const done = soTrackLoading('auto', 'Rolling 7-day mission schedule...');
+        try {
+          const res = await runGas_('previewAutomation', appState.projectCode, appState.activeTypeId, { days: 7 }, getAuthToken_());
+          const box = document.getElementById('automationResultBox');
+          box.className = 'dm-code-box';
+          box.textContent = res.sampleJson;
+        } catch (err) {
+          soShowToast(err.message, 'error');
+        } finally {
+          done();
+        }
+        return;
+      }
+      if (action === 'run-automation') {
+        enqueueWrite_('7-day missions published', () => runGas_('runAutomationNow', appState.projectCode, appState.activeTypeId, { days: 7 }, getAuthToken_()));
+        return;
+      }
+      if (action === 'add-list-item') {
+        const list = appState.snapshot.lists.find((l) => l.id === appState.activeListId);
+        if (!list) return;
+        const nextId = list.idType === 'number'
+          ? list.items.reduce((m, it) => Math.max(m, Number(it.id) || 0), -1) + 1
+          : `ITEM_${list.items.length + 1}`;
+        list.items.push({ id: nextId, name: `Option ${list.items.length + 1}`, active: true });
+        renderMainPanel_();
+        return;
+      }
+      if (action === 'save-list') {
+        const list = appState.snapshot.lists.find((l) => l.id === appState.activeListId);
+        const items = list.items.map((_, idx) => ({
+          id: document.querySelector(`.dm-li-id[data-idx="${idx}"]`).value,
+          name: document.querySelector(`.dm-li-name[data-idx="${idx}"]`).value,
+          active: document.querySelector(`.dm-li-active[data-idx="${idx}"]`).checked
+        }));
+        enqueueWrite_('Choice list saved', () => runGas_('saveChoiceList', appState.projectCode, { id: list.id, name: list.name, idType: list.idType, config: list.config, items }, getAuthToken_()));
+        return;
+      }
+      if (action === 'publish-list') {
+        enqueueWrite_('Choice list published', () => runGas_('publishChoiceList', appState.projectCode, appState.activeListId, getAuthToken_()));
+        return;
+      }
+      if (action === 'open-log-view') {
+        appState.viewMode = 'log';
+        const done = soTrackLoading('log', 'Loading change log...');
+        try {
+          const res = await runGas_('getChangeLog', appState.projectCode, getAuthToken_());
+          appState.logEntries = res.entries || [];
+          renderWorkspace_();
+        } catch (err) {
+          soShowToast(err.message, 'error');
+        } finally {
+          done();
+        }
+        return;
+      }
+      if (action === 'restore-log') {
+        const row = Number(btn.getAttribute('data-row'));
+        enqueueWrite_('Record restored', () => runGas_('restoreChangeLogEntry', appState.projectCode, row, getAuthToken_()));
+      }
+    });
+
+    document.addEventListener('input', (event) => {
+      if (event.target && event.target.id === 'recordSearchInput') {
+        appState.searchByType[appState.activeTypeId] = event.target.value;
+        const body = document.getElementById('tabBody');
+        const type = appState.snapshot.types.find((t) => t.id === appState.activeTypeId);
+        if (body && type) {
+          const cursorPos = event.target.selectionStart;
+          renderDataTab_(body, type);
+          const nextInput = document.getElementById('recordSearchInput');
+          if (nextInput) {
+            nextInput.focus();
+            nextInput.setSelectionRange(cursorPos, cursorPos);
+          }
+        }
+      }
+    });
+
+    document.getElementById('projectSwitcher').addEventListener('change', (e) => {
+      openProject_(e.target.value);
+    });
+
+    document.getElementById('authCodeInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitAuth_();
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+      if (appState.pendingSaves > 0) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', bootstrapApp_);
+  })();
+</script>

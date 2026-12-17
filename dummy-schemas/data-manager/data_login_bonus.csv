@@ -1,0 +1,15 @@
+_id,_updated,_created,day,week,isBonus,rewards,Rewards (readable)
+1,2026-12-01 09:10:00,2026-12-01 09:10:00,1,1,FALSE,"[{""reward"":0,""amount"":100,""itemId"":""""}]",Gold x100
+2,2026-12-01 09:10:00,2026-12-01 09:10:00,2,1,FALSE,"[{""reward"":2,""amount"":15,""itemId"":""""}]",Energy x15
+3,2026-12-01 09:10:00,2026-12-01 09:10:00,3,1,FALSE,"[{""reward"":0,""amount"":150,""itemId"":""""}]",Gold x150
+4,2026-12-01 09:10:00,2026-12-01 09:10:00,4,1,FALSE,"[{""reward"":3,""amount"":2,""itemId"":""""}]",Boost x2
+5,2026-12-01 09:10:00,2026-12-01 09:10:00,5,1,FALSE,"[{""reward"":1,""amount"":10,""itemId"":""""}]",Gems x10
+6,2026-12-01 09:10:00,2026-12-01 09:10:00,6,1,FALSE,"[{""reward"":0,""amount"":250,""itemId"":""""}]",Gold x250
+7,2026-12-01 09:10:00,2026-12-01 09:10:00,7,1,TRUE,"[{""reward"":1,""amount"":25,""itemId"":""""},{""reward"":5,""amount"":1,""itemId"":""BDG001""}]","Gems x25, Badge x1 (First Orbit)"
+8,2026-12-01 09:10:00,2026-12-01 09:10:00,8,2,FALSE,"[{""reward"":0,""amount"":200,""itemId"":""""}]",Gold x200
+9,2026-12-01 09:10:00,2026-12-01 09:10:00,9,2,FALSE,"[{""reward"":2,""amount"":25,""itemId"":""""}]",Energy x25
+10,2026-12-01 09:10:00,2026-12-01 09:10:00,10,2,FALSE,"[{""reward"":3,""amount"":3,""itemId"":""""}]",Boost x3
+11,2026-12-01 09:10:00,2026-12-01 09:10:00,11,2,FALSE,"[{""reward"":0,""amount"":300,""itemId"":""""}]",Gold x300
+12,2026-12-01 09:10:00,2026-12-01 09:10:00,12,2,FALSE,"[{""reward"":1,""amount"":20,""itemId"":""""}]",Gems x20
+13,2026-12-01 09:10:00,2026-12-01 09:10:00,13,2,FALSE,"[{""reward"":3,""amount"":5,""itemId"":""""}]",Boost x5
+14,2026-12-01 09:10:00,2026-12-01 09:10:00,14,2,TRUE,"[{""reward"":1,""amount"":50,""itemId"":""""},{""reward"":4,""amount"":1,""itemId"":""SKN001""}]","Gems x50, Skin x1 (Solar Pilot)"

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
+  <?!= include('shared/ui/tokens'); ?>
+  <?!= include('ui/Styles'); ?>
+  <?!= include('shared/ui/kit-style'); ?>
+</head>
+<body>
+  <script>
+    window.STUDIOOPS_TOPBAR = {
+      id: 'datamanager',
+      system: 'Data Manager',
+      docsUrl: '',
+      themeKey: 'studioopsDataManagerTheme'
+    };
+    window.INITIAL_PROJECT = <?!= JSON.stringify(initialProject || '') ?>;
+  </script>
+
+  <?!= include('shared/ui/topbar'); ?>
+
+  <!-- Auth Gate -->
+  <div id="authOverlay" class="so-auth-overlay">
+    <div class="so-auth-card">
+      <div class="so-auth-emblem" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="12" cy="5" rx="9" ry="3"/>
+          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+          <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/>
+        </svg>
+      </div>
+      <h2>Data Manager</h2>
+      <p>Enter your StudioOps access code to manage LiveOps schemas and configurations.</p>
+      <input id="authCodeInput" class="so-input" type="password" placeholder="Access Code" autocomplete="off">
+      <div id="authErrorMessage" class="so-auth-error" role="alert"></div>
+      <button id="authSubmitBtn" class="so-btn so-btn-primary so-auth-submit" type="button" data-action="submit-auth">
+        Unlock Data Manager
+      </button>
+    </div>
+  </div>
+
+  <main class="dm-shell">
+    <!-- Home View: Project Cards -->
+    <section id="homeView" class="dm-home" hidden>
+      <div class="dm-home-head">
+        <h1>LiveOps Data Manager</h1>
+        <p>Select a game project to configure schemas, choice lists, and Firestore releases.</p>
+      </div>
+      <div id="homeProjectGrid" class="dm-project-grid"></div>
+    </section>
+
+    <!-- Project Workspace View -->
+    <section id="workspaceView" class="dm-workspace" hidden>
+      <div class="dm-project-bar">
+        <div class="dm-project-bar-left">
+          <button type="button" class="so-btn" data-action="go-home">&larr; All Projects</button>
+          <select id="projectSwitcher" class="so-input dm-select-compact" aria-label="Switch Project"></select>
+          <span id="firebaseBadge" class="dm-badge"></span>
+        </div>
+        <div class="dm-project-bar-right">
+          <span id="saveStatus" class="dm-save-status" data-state="saved">All changes saved</span>
+          <a id="sheetLinkBtn" class="so-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>Open Sheet</a>
+        </div>
+      </div>
+
+      <div class="dm-layout">
+        <aside class="dm-sidebar so-card">
+          <div class="dm-sidebar-section">
+            <div class="dm-sidebar-head">
+              <span>Data Types</span>
+              <button type="button" class="so-btn so-btn-primary" data-action="open-new-type" data-write-only>+ New</button>
+            </div>
+            <div id="sidebarTypes" class="dm-nav-list"></div>
+          </div>
+
+          <div class="dm-sidebar-section">
+            <div class="dm-sidebar-head">
+              <span>Choice Lists</span>
+              <button type="button" class="so-btn" data-action="open-new-list" data-write-only>+ New</button>
+            </div>
+            <div id="sidebarLists" class="dm-nav-list"></div>
+          </div>
+
+          <div class="dm-sidebar-section">
+            <div class="dm-sidebar-head"><span>Audit</span></div>
+            <button type="button" class="dm-nav-item" data-action="open-log-view">Change History</button>
+          </div>
+        </aside>
+
+        <section id="mainPanel" class="dm-main so-card"></section>
+      </div>
+    </section>
+  </main>
+
+  <!-- New Data Type Modal -->
+  <div id="newTypeModal" class="so-modal-backdrop" data-so-modal role="dialog" aria-modal="true" aria-labelledby="newTypeModalTitle">
+    <div class="so-modal-card">
+      <div class="dm-modal-head">
+        <h3 id="newTypeModalTitle">New Data Type</h3>
+        <button type="button" class="so-btn" data-so-modal-close data-action="close-modal" data-modal="newTypeModal">Close</button>
+      </div>
+      <div class="dm-form-grid">
+        <label class="dm-field">
+          <span>Name</span>
+          <input id="newTypeNameInput" class="so-input" type="text" placeholder="e.g., Login Bonus" maxlength="40">
+        </label>
+        <label class="dm-field">
+          <span>Start From</span>
+          <select id="newTypeStarterSelect" class="so-input"></select>
+        </label>
+      </div>
+      <div class="dm-modal-foot">
+        <button type="button" class="so-btn" data-action="close-modal" data-modal="newTypeModal">Cancel</button>
+        <button type="button" class="so-btn so-btn-primary" data-action="create-type">Create Data Type</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Choice List Modal -->
+  <div id="newListModal" class="so-modal-backdrop" data-so-modal role="dialog" aria-modal="true" aria-labelledby="newListModalTitle">
+    <div class="so-modal-card">
+      <div class="dm-modal-head">
+        <h3 id="newListModalTitle">New Choice List</h3>
+        <button type="button" class="so-btn" data-so-modal-close data-action="close-modal" data-modal="newListModal">Close</button>
+      </div>
+      <div class="dm-form-grid">
+        <label class="dm-field">
+          <span>List Name</span>
+          <input id="newListNameInput" class="so-input" type="text" placeholder="e.g., Weapon Tiers" maxlength="40">
+        </label>
+        <label class="dm-field">
+          <span>ID Type</span>
+          <select id="newListIdTypeSelect" class="so-input">
+            <option value="number">Numeric (0, 1, 2...)</option>
+            <option value="text">Text (e.g., WPN001)</option>
+          </select>
+        </label>
+      </div>
+      <div class="dm-modal-foot">
+        <button type="button" class="so-btn" data-action="close-modal" data-modal="newListModal">Cancel</button>
+        <button type="button" class="so-btn so-btn-primary" data-action="create-list">Create Choice List</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Record Add/Edit Modal -->
+  <div id="recordModal" class="so-modal-backdrop" data-so-modal role="dialog" aria-modal="true" aria-labelledby="recordModalTitle">
+    <div class="so-modal-card dm-modal-wide">
+      <div class="dm-modal-head">
+        <h3 id="recordModalTitle">Edit Record</h3>
+        <button type="button" class="so-btn" data-so-modal-close data-action="close-modal" data-modal="recordModal">Close</button>
+      </div>
+      <div id="recordModalBody" class="dm-form-grid"></div>
+      <div class="dm-modal-foot">
+        <button type="button" class="so-btn" data-action="close-modal" data-modal="recordModal">Cancel</button>
+        <button type="button" class="so-btn so-btn-primary" data-action="save-record">Save Record</button>
+      </div>
+    </div>
+  </div>
+
+  <?!= include('shared/ui/kit-script'); ?>
+  <?!= include('ui/ClientApp'); ?>
+</body>
+</html>

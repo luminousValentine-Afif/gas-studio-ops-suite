@@ -1,0 +1,4 @@
+Sprint,Project,Target Version,Release Date,Goals,Notes
+Sprint 12,ORB,v0.12.0-rc1,2026-12-20,"Complete Gravity Tile mechanics; finalize HUD energy bar; ship Save System v2","Playtest session scheduled Friday 14:00"
+Sprint 12,KNG,v0.8.4-alpha,2026-12-22,"Castle upgrade economy pass; unit pathfinding fixes","Waiting on updated icon pack"
+Sprint 12,VLT,v1.0.2-patch,2026-12-18,"Input buffering latency fix; frame pacing optimization","Release candidate freeze Thursday"

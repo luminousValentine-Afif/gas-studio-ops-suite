@@ -1,0 +1,3 @@
+ID,Date,Source,Author,Title,Body,Active,UpdatedAt
+ANN-001,2026-12-10,Morning Meeting,Alex Rivera,Sprint 12 Playtest Schedule,"## Schedule\nInternal playtest starts **Friday 14:00**.\nSubmit daily build notes before 13:30.\n## Reminders\nTag blockers early in the Sprint Plan Board.",TRUE,2026-12-10 09:15:00
+ANN-002,2026-12-11,Sprint Planning,Maya Lin,Orbital Drift Economy Freeze,"## LiveOps\nLogin Bonus 14-day table is locked for RC1.\nSkin item rarities are managed via Data Manager Choice Lists.",TRUE,2026-12-11 10:00:00

@@ -1,0 +1,305 @@
+<style>
+  /* =========================================================================
+     STUDIOOPS DESIGN TOKENS v2.0 — "Mono Sharp"
+     Two-layer token architecture: Primitives -> Functional -> Theme Overrides.
+     Sharp monochrome surfaces, thin borders, zero decorative clutter.
+     ========================================================================= */
+
+  /* ---------- 1. PRIMITIVES ---------- */
+  :root {
+    --base-fontFamily-sans: Inter, "Geist", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    --base-fontFamily-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --base-fontSize-xs: 11px;
+    --base-fontSize-sm: 12px;
+    --base-fontSize-md: 13px;
+    --base-fontSize-lg: 14px;
+    --base-fontSize-xl: 16px;
+    --base-fontSize-2xl: 20px;
+    --base-fontSize-3xl: 30px;
+    --base-fontWeight-normal: 500;
+    --base-fontWeight-medium: 600;
+    --base-fontWeight-bold: 650;
+    --base-letterSpacing-tight: -0.03em;
+
+    --base-size-4: 4px;
+    --base-size-8: 8px;
+    --base-size-12: 12px;
+    --base-size-16: 16px;
+    --base-size-24: 24px;
+    --base-size-32: 32px;
+
+    --base-radius-sm: 6px;
+    --base-radius-md: 8px;
+    --base-radius-full: 999px;
+
+    --base-control-sm: 28px;
+    --base-control-md: 36px;
+    --base-control-lg: 44px;
+    --base-row: 46px;
+  }
+
+  /* ---------- 2. FUNCTIONAL: LIGHT (DEFAULT) ---------- */
+  :root {
+    --bgColor-inset: #fafafa;
+    --bgColor-default: #ffffff;
+    --bgColor-muted: #f7f7f7;
+    --bgColor-control: #ffffff;
+    --bgColor-neutral: #f2f2f2;
+    --bgColor-neutral-hover: #e8e8e8;
+
+    --fgColor-default: #171717;
+    --fgColor-strong: #000000;
+    --fgColor-muted: #666666;
+    --fgColor-subtle: #999999;
+    --fgColor-onEmphasis: #ffffff;
+
+    --borderColor-default: #eaeaea;
+    --borderColor-muted: #f0f0f0;
+    --borderColor-emphasis: #c9c9c9;
+
+    --accent-fg: #000000;
+    --accent-emphasis: #000000;
+    --accent-emphasis-hover: #333333;
+    --accent-muted: rgba(0, 0, 0, 0.06);
+    --accent-subtle: rgba(0, 0, 0, 0.03);
+    --accent-border: rgba(0, 0, 0, 0.28);
+    --accent-focusRing: rgba(0, 0, 0, 0.18);
+    --accent-link: #2563eb;
+
+    --success-fg: #15803d;
+    --success-muted: rgba(34, 197, 94, 0.15);
+    --success-border: rgba(34, 197, 94, 0.3);
+    --attention-fg: #a16207;
+    --attention-muted: rgba(245, 158, 11, 0.17);
+    --attention-border: rgba(245, 158, 11, 0.32);
+    --danger-fg: #c62828;
+    --danger-muted: rgba(239, 68, 68, 0.13);
+    --danger-border: rgba(239, 68, 68, 0.3);
+    --success-emphasis: #15803d;
+    --attention-emphasis: #d97706;
+    --danger-emphasis: #d92d20;
+    --danger-emphasis-hover: #b42318;
+
+    /* Division identity accents (used in Sprint Plan Board) */
+    --division-gd: #f59e0b;
+    --division-artist: #22c55e;
+    --division-programmer: #60a5fa;
+    --division-gd-muted: rgba(245, 158, 11, 0.12);
+    --division-artist-muted: rgba(34, 197, 94, 0.12);
+    --division-programmer-muted: rgba(96, 165, 250, 0.14);
+
+    --shadow-sm: none;
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
+    --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.18);
+
+    color-scheme: light;
+  }
+
+  /* ---------- 3. FUNCTIONAL: DARK ---------- */
+  body.dark-mode {
+    --bgColor-inset: #000000;
+    --bgColor-default: #0a0a0a;
+    --bgColor-muted: #111111;
+    --bgColor-control: #0a0a0a;
+    --bgColor-neutral: #1a1a1a;
+    --bgColor-neutral-hover: #262626;
+
+    --fgColor-default: #ededed;
+    --fgColor-strong: #ffffff;
+    --fgColor-muted: #a1a1a1;
+    --fgColor-subtle: #707070;
+    --fgColor-onEmphasis: #000000;
+
+    --borderColor-default: #2e2e2e;
+    --borderColor-muted: #1f1f1f;
+    --borderColor-emphasis: #4a4a4a;
+
+    --accent-fg: #ffffff;
+    --accent-emphasis: #ffffff;
+    --accent-emphasis-hover: #dddddd;
+    --accent-muted: rgba(255, 255, 255, 0.1);
+    --accent-subtle: rgba(255, 255, 255, 0.05);
+    --accent-border: rgba(255, 255, 255, 0.34);
+    --accent-focusRing: rgba(255, 255, 255, 0.24);
+    --accent-link: #60a5fa;
+
+    --success-fg: #86efac;
+    --success-muted: rgba(34, 197, 94, 0.18);
+    --success-border: rgba(134, 239, 172, 0.28);
+    --attention-fg: #fcd34d;
+    --attention-muted: rgba(245, 158, 11, 0.18);
+    --attention-border: rgba(245, 158, 11, 0.3);
+    --danger-fg: #fca5a5;
+    --danger-muted: rgba(239, 68, 68, 0.2);
+    --danger-border: rgba(248, 113, 113, 0.32);
+    --success-emphasis: #22c55e;
+    --attention-emphasis: #f59e0b;
+    --danger-emphasis: #ef4444;
+    --danger-emphasis-hover: #f87171;
+
+    --division-gd-muted: rgba(245, 158, 11, 0.16);
+    --division-artist-muted: rgba(34, 197, 94, 0.16);
+    --division-programmer-muted: rgba(96, 165, 250, 0.18);
+
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.6);
+    --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.8);
+
+    color-scheme: dark;
+  }
+
+  /* ---------- 4. ADDITIONAL COLOR THEMES ---------- */
+  body[data-theme="ocean"] {
+    --bgColor-inset: #eef4ff;
+    --bgColor-default: #ffffff;
+    --bgColor-muted: #f4f8ff;
+    --bgColor-control: #ffffff;
+    --bgColor-neutral: #e3edff;
+    --bgColor-neutral-hover: #d3e2ff;
+
+    --fgColor-default: #0f1b3d;
+    --fgColor-strong: #060d24;
+    --fgColor-muted: #4a5a80;
+    --fgColor-subtle: #6f7ea0;
+    --fgColor-onEmphasis: #ffffff;
+
+    --borderColor-default: #d5e1f7;
+    --borderColor-muted: #e4ecfb;
+    --borderColor-emphasis: #a9bfe8;
+
+    --accent-fg: #1d4ed8;
+    --accent-emphasis: #2563eb;
+    --accent-emphasis-hover: #1d4ed8;
+    --accent-muted: rgba(37, 99, 235, 0.1);
+    --accent-subtle: rgba(37, 99, 235, 0.05);
+    --accent-border: rgba(37, 99, 235, 0.35);
+    --accent-focusRing: rgba(37, 99, 235, 0.28);
+    --accent-link: #1d4ed8;
+
+    --shadow-md: 0 8px 24px rgba(15, 27, 61, 0.1);
+    --shadow-lg: 0 24px 64px rgba(15, 27, 61, 0.2);
+  }
+
+  body[data-theme="grape"] {
+    --bgColor-inset: #f5f0ff;
+    --bgColor-default: #ffffff;
+    --bgColor-muted: #faf7ff;
+    --bgColor-control: #ffffff;
+    --bgColor-neutral: #ece3ff;
+    --bgColor-neutral-hover: #ddd0fb;
+
+    --fgColor-default: #1e1236;
+    --fgColor-strong: #0f0720;
+    --fgColor-muted: #5b4a80;
+    --fgColor-subtle: #7d6da0;
+    --fgColor-onEmphasis: #ffffff;
+
+    --borderColor-default: #e0d4f7;
+    --borderColor-muted: #ece4fa;
+    --borderColor-emphasis: #b9a3e6;
+
+    --accent-fg: #6d28d9;
+    --accent-emphasis: #7c3aed;
+    --accent-emphasis-hover: #6d28d9;
+    --accent-muted: rgba(124, 58, 237, 0.1);
+    --accent-subtle: rgba(124, 58, 237, 0.05);
+    --accent-border: rgba(124, 58, 237, 0.35);
+    --accent-focusRing: rgba(124, 58, 237, 0.28);
+    --accent-link: #6d28d9;
+
+    --shadow-md: 0 8px 24px rgba(30, 18, 54, 0.1);
+    --shadow-lg: 0 24px 64px rgba(30, 18, 54, 0.2);
+  }
+
+  body[data-theme="aurora"] {
+    --bgColor-inset: #f3f4ff;
+    --bgColor-default: #ffffff;
+    --bgColor-muted: #f8f9ff;
+    --bgColor-control: #ffffff;
+    --bgColor-neutral: #e8eaff;
+    --bgColor-neutral-hover: #d9ddff;
+
+    --fgColor-default: #151a3a;
+    --fgColor-strong: #0b0f28;
+    --fgColor-muted: #55608a;
+    --fgColor-subtle: #737d9f;
+    --fgColor-onEmphasis: #ffffff;
+
+    --borderColor-default: #dde1f7;
+    --borderColor-muted: #e8ebfb;
+    --borderColor-emphasis: #b5bde8;
+
+    --accent-fg: #4338ca;
+    --accent-emphasis: #4f46e5;
+    --accent-emphasis-hover: #4338ca;
+    --accent-muted: rgba(79, 70, 229, 0.1);
+    --accent-subtle: rgba(79, 70, 229, 0.05);
+    --accent-border: rgba(79, 70, 229, 0.35);
+    --accent-focusRing: rgba(79, 70, 229, 0.28);
+    --accent-link: #4338ca;
+
+    --accent-gradient: linear-gradient(135deg, #2563eb, #7c3aed);
+    --accent-fill: var(--accent-gradient);
+
+    --shadow-md: 0 8px 24px rgba(21, 26, 58, 0.1);
+    --shadow-lg: 0 24px 64px rgba(21, 26, 58, 0.2);
+  }
+
+  body[data-theme="midnight"] {
+    --bgColor-inset: #060b1a;
+    --bgColor-default: #0c1426;
+    --bgColor-muted: #101a30;
+    --bgColor-control: #0c1426;
+    --bgColor-neutral: #17223d;
+    --bgColor-neutral-hover: #213052;
+
+    --fgColor-default: #e6edff;
+    --fgColor-strong: #ffffff;
+    --fgColor-muted: #9aa9c9;
+    --fgColor-subtle: #7585a8;
+    --fgColor-onEmphasis: #04141c;
+
+    --borderColor-default: #24324f;
+    --borderColor-muted: #19243d;
+    --borderColor-emphasis: #3a4d75;
+
+    --accent-fg: #22d3ee;
+    --accent-emphasis: #22d3ee;
+    --accent-emphasis-hover: #67e8f9;
+    --accent-muted: rgba(34, 211, 238, 0.12);
+    --accent-subtle: rgba(34, 211, 238, 0.06);
+    --accent-border: rgba(34, 211, 238, 0.4);
+    --accent-focusRing: rgba(34, 211, 238, 0.3);
+    --accent-link: #67e8f9;
+  }
+
+  body[data-theme="neon"] {
+    --bgColor-inset: #080b14;
+    --bgColor-default: #0e1422;
+    --bgColor-muted: #121a2c;
+    --bgColor-control: #0e1422;
+    --bgColor-neutral: #18213a;
+    --bgColor-neutral-hover: #222d4d;
+
+    --fgColor-default: #f5f7ff;
+    --fgColor-strong: #ffffff;
+    --fgColor-muted: #9ba6c7;
+    --fgColor-subtle: #7683a8;
+    --fgColor-onEmphasis: #05060d;
+
+    --borderColor-default: #26304d;
+    --borderColor-muted: #1a2238;
+    --borderColor-emphasis: #46537d;
+
+    --accent-fg: #67e8f9;
+    --accent-emphasis: #8b7bff;
+    --accent-emphasis-hover: #a79bff;
+    --accent-muted: rgba(139, 123, 255, 0.16);
+    --accent-subtle: rgba(139, 123, 255, 0.08);
+    --accent-border: rgba(139, 123, 255, 0.45);
+    --accent-focusRing: rgba(34, 211, 238, 0.35);
+    --accent-link: #67e8f9;
+
+    --accent-gradient: linear-gradient(135deg, #22d3ee, #8b7bff 55%, #e879f9);
+    --accent-fill: var(--accent-gradient);
+  }
+</style>

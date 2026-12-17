@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
+  <?!= include('shared/ui/tokens'); ?>
+  <?!= include('ui/Styles'); ?>
+  <?!= include('shared/ui/kit-style'); ?>
+</head>
+<body>
+  <script>
+    window.STUDIOOPS_TOPBAR = {
+      id: 'sprint',
+      system: 'Sprint Plan Board',
+      docsUrl: '',
+      themeKey: 'studioopsSprintBoardTheme'
+    };
+  </script>
+
+  <?!= include('shared/ui/topbar'); ?>
+
+  <!-- Auth Gate -->
+  <div id="authOverlay" class="so-auth-overlay">
+    <div class="so-auth-card">
+      <div class="so-auth-emblem" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <path d="M9 4v16M15 4v16M3 10h18"/>
+        </svg>
+      </div>
+      <h2>Sprint Plan Board</h2>
+      <p>Enter your StudioOps access code to collaborate on sprint tasks.</p>
+      <input id="authCodeInput" class="so-input" type="password" placeholder="Access Code" autocomplete="off">
+      <div id="authErrorMessage" class="so-auth-error" role="alert"></div>
+      <button id="authSubmitBtn" class="so-btn so-btn-primary so-auth-submit" type="button" data-action="submit-auth">
+        Unlock Sprint Board
+      </button>
+    </div>
+  </div>
+
+  <main class="spb-shell">
+    <!-- Home View: Project Cards -->
+    <section id="homeView" class="spb-home" hidden>
+      <div class="spb-home-head">
+        <h1>Sprint Plan Board</h1>
+        <p>Choose a project to plan tasks across Game Design, Art, and Programming.</p>
+      </div>
+      <div id="homeProjectGrid" class="spb-project-grid"></div>
+    </section>
+
+    <!-- Board View -->
+    <section id="boardView" class="spb-board-view" hidden>
+      <div class="spb-toolbar">
+        <div class="spb-toolbar-group">
+          <button type="button" class="so-btn" data-action="go-home">&larr; All Projects</button>
+          <select id="projectSelect" class="so-input spb-select" aria-label="Project"></select>
+          <select id="sprintSelect" class="so-input spb-select" aria-label="Sprint"></select>
+          <button type="button" class="so-btn" data-action="open-new-sprint" data-write-only>+ Sprint</button>
+        </div>
+
+        <div class="spb-toolbar-group">
+          <span id="syncStatus" class="spb-sync-status" data-state="saved" role="status" aria-live="polite">Saved</span>
+          <button id="undoBtn" type="button" class="so-btn" data-action="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+          <button id="redoBtn" type="button" class="so-btn" data-action="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+          <button type="button" class="so-btn" data-action="open-target-build">Target Build</button>
+          <button type="button" class="so-btn" data-action="open-refs">References</button>
+          <button type="button" class="so-btn" data-action="open-search">Search</button>
+          <button type="button" class="so-btn" data-action="refresh-board">Refresh</button>
+          <a id="sheetUrlBtn" class="so-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>Open Sheet</a>
+        </div>
+      </div>
+
+      <!-- Quick Add Bar -->
+      <div class="spb-quick-add so-card" data-write-only>
+        <input id="quickCatInput" class="so-input spb-qa-cat" type="text" placeholder="Category (e.g. Feature)">
+        <input id="quickNameInput" class="so-input spb-qa-name" type="text" placeholder="New task name...">
+        <select id="quickDivSelect" class="so-input spb-qa-div" aria-label="Initial Division">
+          <option value="">No Division</option>
+          <option value="Game Designer">Game Designer</option>
+          <option value="Artist">Artist</option>
+          <option value="Programmer">Programmer</option>
+        </select>
+        <button type="button" class="so-btn so-btn-primary" data-action="quick-add">+ Add Task</button>
+      </div>
+
+      <!-- 4-Column Board -->
+      <div id="boardColumns" class="spb-columns"></div>
+    </section>
+  </main>
+
+  <!-- Task Edit Modal (Division-Focused or Whole Task) -->
+  <div id="taskModal" class="so-modal-backdrop" data-so-modal role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+    <div class="so-modal-card spb-modal-wide">
+      <div class="spb-modal-head">
+        <div>
+          <h3 id="taskModalTitle">Edit Task</h3>
+          <div id="taskModalScopeNote" class="so-menu-meta"></div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="expandAllDivsBtn" type="button" class="so-btn" data-action="expand-all-divisions" hidden>Edit All Divisions</button>
+          <button type="button" class="so-btn" data-so-modal-close data-action="close-task-modal">Close</button>
+        </div>
+      </div>
+      <div id="taskModalBody" class="spb-form-stack"></div>
+      <div class="spb-modal-foot">
+        <button id="deleteTaskModalBtn" type="button" class="so-btn so-btn-danger" data-action="delete-modal-task">Delete Task</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="so-btn" data-action="close-task-modal">Cancel</button>
+          <button type="button" class="so-btn so-btn-primary" data-action="save-task-modal">Save Changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Target Build Modal -->
+  <div id="targetBuildModal" class="so-modal-backdrop" data-so-modal role="dialog" aria-modal="true" aria-labelledby="tbModalTitle">
+    <div class="so-modal-card">
+      <div class="spb-modal-head">
+        <h3 id="tbModalTitle">Target Build Milestone</h3>
+        <button type="button" class="so-btn" data-so-modal-close data-action="close-modal" data-modal="targetBuildModal">Close</button>
+      </div>
+      <div class="spb-form-stack">
+        <label class="spb-field"><span>Target Version</span><input id="tbVersionInput" class="so-input" placeholder="e.g., v0.12.0-rc1"></label>
+        <label class="spb-field"><span>Release Date</span><input id="tbDateInput" class="so-input" type="date"></label>
+        <label class="spb-field"><span>Goals</span><textarea id="tbGoalsInput" class="so-input spb-textarea" rows="3"></textarea></label>
+        <label class="spb-field"><span>Notes</span><textarea id="tbNotesInput" class="so-input spb-textarea" rows="2"></textarea></label>
+      </div>
+      <div class="spb-modal-foot" style="justify-content:flex-end;">
+        <button type="button" class="so-btn" data-action="close-modal" data-modal="targetBuildModal">Cancel</button>
+        <button type="button" class="so-btn so-btn-primary" data-action="save-target-build" data-write-only>Save Target Build</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reference Links Modal -->
+  <div id="refsModal" class="so-modal-backdrop" data-so-modal role="dialog" aria-modal="true" aria-labelledby="refsModalTitle">
+    <div class="so-modal-card">
+      <div class="spb-modal-head">
+        <h3 id="refsModalTitle">Project Reference Links</h3>
+        <button type="button" class="so-btn" data-so-modal-close data-action="close-modal" data-modal="refsModal">Close</button>
+      </div>
+      <div id="refsModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Global Search Modal -->
+  <div id="searchModal" class="so-modal-backdrop" data-so-modal role="dialog" aria-modal="true" aria-labelledby="searchModalTitle">
+    <div class="so-modal-card spb-modal-wide">
+      <div class="spb-modal-head">
+        <h3 id="searchModalTitle">Search Across Sprints</h3>
+        <button type="button" class="so-btn" data-so-modal-close data-action="close-modal" data-modal="searchModal">Close</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <input id="globalSearchInput" class="so-input" type="search" placeholder="Search task name, category, assignee, or DoD...">
+        <button type="button" class="so-btn so-btn-primary" data-action="run-search">Search</button>
+      </div>
+      <div id="globalSearchResults"></div>
+    </div>
+  </div>
+
+  <!-- New Sprint Modal -->
+  <div id="newSprintModal" class="so-modal-backdrop" data-so-modal role="dialog" aria-modal="true" aria-labelledby="newSprintModalTitle">
+    <div class="so-modal-card">
+      <div class="spb-modal-head">
+        <h3 id="newSprintModalTitle">Create New Sprint</h3>
+        <button type="button" class="so-btn" data-so-modal-close data-action="close-modal" data-modal="newSprintModal">Close</button>
+      </div>
+      <div class="spb-form-stack">
+        <label class="spb-field">
+          <span>Sprint Name</span>
+          <input id="newSprintNameInput" class="so-input" placeholder="e.g., Sprint 13">
+        </label>
+        <p class="so-menu-meta">Unpicked backlog tasks (with Story Points and No-Division items) from the latest sprint will roll over automatically.</p>
+      </div>
+      <div class="spb-modal-foot" style="justify-content:flex-end;">
+        <button type="button" class="so-btn" data-action="close-modal" data-modal="newSprintModal">Cancel</button>
+        <button type="button" class="so-btn so-btn-primary" data-action="create-sprint">Create Sprint</button>
+      </div>
+    </div>
+  </div>
+
+  <?!= include('shared/ui/kit-script'); ?>
+  <?!= include('ui/ClientApp'); ?>
+</body>
+</html>

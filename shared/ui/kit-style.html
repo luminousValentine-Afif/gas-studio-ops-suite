@@ -1,0 +1,405 @@
+<style>
+  /* =========================================================================
+     STUDIOOPS SHARED UI KIT STYLES
+     Topbar, loading overlay, toasts, auth gate, modals, and Mono Sharp controls.
+     ========================================================================= */
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding-top: 56px;
+    background: var(--bgColor-inset);
+    color: var(--fgColor-default);
+    font-family: var(--base-fontFamily-sans);
+    font-size: var(--base-fontSize-md);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------- TOP BAR (56px Fixed) ---------- */
+  .so-topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 56px;
+    z-index: 900;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 18px;
+    background: var(--bgColor-default);
+    border-bottom: 1px solid var(--borderColor-default);
+  }
+
+  .so-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--fgColor-strong);
+    text-decoration: none;
+    font-weight: var(--base-fontWeight-bold);
+    font-size: var(--base-fontSize-lg);
+    letter-spacing: -0.02em;
+    border-radius: var(--base-radius-sm);
+    padding: 4px 6px 4px 2px;
+  }
+
+  .so-brand:focus-visible {
+    outline: 2px solid var(--accent-focusRing);
+    outline-offset: 2px;
+  }
+
+  .so-brand-mark {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--base-radius-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #16603b;
+    color: #ffffff;
+    flex-shrink: 0;
+  }
+
+  .so-brand-title {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .so-brand-prefix {
+    color: var(--fgColor-muted);
+    font-weight: var(--base-fontWeight-medium);
+    font-size: var(--base-fontSize-sm);
+  }
+
+  .so-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+  }
+
+  .so-btn {
+    height: var(--base-control-sm);
+    padding: 0 12px;
+    border-radius: var(--base-radius-sm);
+    border: 1px solid var(--borderColor-default);
+    background: var(--bgColor-control);
+    color: var(--fgColor-default);
+    font-family: inherit;
+    font-size: var(--base-fontSize-sm);
+    font-weight: var(--base-fontWeight-medium);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .so-btn:hover:not(:disabled) {
+    background: var(--bgColor-neutral);
+    border-color: var(--borderColor-emphasis);
+  }
+
+  .so-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .so-btn-primary {
+    background: var(--accent-fill, var(--accent-emphasis));
+    color: var(--fgColor-onEmphasis);
+    border-color: transparent;
+  }
+
+  .so-btn-primary:hover:not(:disabled) {
+    background: var(--accent-fill, var(--accent-emphasis-hover));
+    filter: brightness(1.08);
+  }
+
+  .so-btn-danger {
+    color: var(--danger-fg);
+    border-color: var(--danger-border);
+    background: var(--danger-muted);
+  }
+
+  .so-btn-danger:hover:not(:disabled) {
+    background: var(--danger-emphasis);
+    color: #ffffff;
+    border-color: var(--danger-emphasis);
+  }
+
+  .so-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 300px;
+    max-width: calc(100vw - 24px);
+    background: var(--bgColor-default);
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--base-radius-md);
+    box-shadow: var(--shadow-md);
+    padding: 8px;
+    display: none;
+    z-index: 920;
+  }
+
+  .so-popover.is-open { display: block; }
+
+  .so-popover-title {
+    font-size: var(--base-fontSize-xs);
+    font-weight: var(--base-fontWeight-medium);
+    color: var(--fgColor-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 4px 8px 8px;
+  }
+
+  .so-menu-item {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--fgColor-default);
+    padding: 8px 10px;
+    border-radius: var(--base-radius-sm);
+    font-family: inherit;
+    font-size: var(--base-fontSize-sm);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-decoration: none;
+  }
+
+  .so-menu-item:hover {
+    background: var(--bgColor-neutral);
+  }
+
+  .so-menu-item.is-active {
+    background: var(--accent-muted);
+    border-color: var(--accent-border);
+    color: var(--accent-fg);
+    font-weight: var(--base-fontWeight-medium);
+  }
+
+  .so-menu-meta {
+    font-size: var(--base-fontSize-xs);
+    color: var(--fgColor-muted);
+  }
+
+  /* ---------- THEME ACCENT CARD TOP LINE (Aurora / Neon) ---------- */
+  body[data-theme="aurora"] .so-card,
+  body[data-theme="neon"] .so-card,
+  body[data-theme="aurora"] .so-auth-card,
+  body[data-theme="neon"] .so-auth-card,
+  body[data-theme="aurora"] .so-modal-card,
+  body[data-theme="neon"] .so-modal-card {
+    border-top: 2px solid var(--accent-emphasis);
+  }
+
+  /* ---------- AUTH GATE OVERLAY ---------- */
+  .so-auth-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 950;
+    background: var(--bgColor-inset);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .so-auth-overlay.is-hidden { display: none; }
+
+  .so-auth-card {
+    width: 100%;
+    max-width: 390px;
+    background: var(--bgColor-default);
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--base-radius-md);
+    padding: 28px 24px;
+    box-shadow: var(--shadow-md);
+    text-align: center;
+  }
+
+  .so-auth-emblem {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 16px;
+    border-radius: 12px;
+    background: #16603b;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .so-auth-card h2 {
+    margin: 0 0 6px;
+    font-size: var(--base-fontSize-2xl);
+    color: var(--fgColor-strong);
+  }
+
+  .so-auth-card p {
+    margin: 0 0 18px;
+    color: var(--fgColor-muted);
+    font-size: var(--base-fontSize-sm);
+    line-height: 1.5;
+  }
+
+  .so-input {
+    width: 100%;
+    height: var(--base-control-md);
+    padding: 0 12px;
+    border-radius: var(--base-radius-sm);
+    border: 1px solid var(--borderColor-default);
+    background: var(--bgColor-control);
+    color: var(--fgColor-default);
+    font-family: inherit;
+    font-size: var(--base-fontSize-md);
+  }
+
+  .so-input:focus {
+    outline: none;
+    border-color: var(--accent-border);
+    box-shadow: 0 0 0 3px var(--accent-focusRing);
+  }
+
+  .so-auth-error {
+    min-height: 18px;
+    margin: 10px 0;
+    font-size: var(--base-fontSize-xs);
+    color: var(--danger-fg);
+  }
+
+  .so-auth-submit {
+    width: 100%;
+    height: var(--base-control-lg);
+    justify-content: center;
+    font-size: var(--base-fontSize-md);
+  }
+
+  /* ---------- LOADING OVERLAY ---------- */
+  .so-loading-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 980;
+    background: rgba(10, 10, 10, 0.55);
+    backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .so-loading-overlay.is-open { display: flex; }
+
+  .so-loading-box {
+    background: var(--bgColor-default);
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--base-radius-md);
+    padding: 20px 26px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    box-shadow: var(--shadow-lg);
+    max-width: 420px;
+  }
+
+  .so-spinner {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2.5px solid var(--borderColor-default);
+    border-top-color: var(--accent-emphasis);
+    animation: soSpin 0.75s linear infinite;
+    flex-shrink: 0;
+  }
+
+  @keyframes soSpin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* ---------- TOAST NOTIFICATIONS ---------- */
+  .so-toast-wrap {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 1050;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 380px;
+    pointer-events: none;
+  }
+
+  .so-toast {
+    pointer-events: auto;
+    background: var(--bgColor-default);
+    color: var(--fgColor-default);
+    border: 1px solid var(--borderColor-default);
+    border-left: 3px solid var(--accent-emphasis);
+    border-radius: var(--base-radius-sm);
+    padding: 10px 14px;
+    font-size: var(--base-fontSize-sm);
+    box-shadow: var(--shadow-md);
+  }
+
+  .so-toast.is-success { border-left-color: var(--success-emphasis); }
+  .so-toast.is-error { border-left-color: var(--danger-emphasis); color: var(--danger-fg); }
+  .so-toast.is-info { border-left-color: var(--accent-link); }
+
+  /* ---------- SHARED MODALS & SKELETONS ---------- */
+  .so-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: rgba(0, 0, 0, 0.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+
+  .so-modal-backdrop.is-open { display: flex; }
+
+  .so-modal-card {
+    background: var(--bgColor-default);
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--base-radius-md);
+    box-shadow: var(--shadow-lg);
+    width: 100%;
+    max-width: 560px;
+    max-height: 90vh;
+    overflow: auto;
+    padding: 20px;
+  }
+
+  .so-skeleton-card {
+    height: 160px;
+    border-radius: var(--base-radius-md);
+    border: 1px solid var(--borderColor-default);
+    background: linear-gradient(90deg, var(--bgColor-neutral) 25%, var(--bgColor-muted) 50%, var(--bgColor-neutral) 75%);
+    background-size: 200% 100%;
+    animation: soShimmer 1.4s infinite;
+  }
+
+  @keyframes soShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .so-spinner,
+    .so-skeleton-card {
+      animation: none;
+    }
+  }
+</style>

@@ -1,0 +1,7 @@
+User ID,Display Name,Division,Email,Job,Active,Projects,Daily Report,Asset PIC
+U001,Alex Rivera,Producer,alex@northstar.example,Lead,TRUE,"ORB, KNG, VLT",TRUE,FALSE
+U002,Maya Lin,Game Designer,maya@northstar.example,TA / PM,TRUE,"ORB, KNG, VLT",TRUE,FALSE
+U003,Liam O'Connor,Artist,liam@northstar.example,Lead,TRUE,"ORB, KNG",TRUE,TRUE
+U004,Priya Nair,Artist,priya@northstar.example,Member,TRUE,"ORB, VLT",TRUE,TRUE
+U005,Noah Kim,Programmer,noah@northstar.example,Head,TRUE,"ORB, KNG, VLT",TRUE,FALSE
+U006,Sofia Patel,Programmer,sofia@northstar.example,Member,TRUE,"KNG, VLT",TRUE,FALSE

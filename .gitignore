@@ -1,0 +1,22 @@
+# Google Apps Script & Clasp secrets (NEVER commit real project IDs or auth tokens)
+.clasp.json
+**/.clasp.json
+!**/.clasp.json.example
+.clasprc.json
+**/.clasprc.json
+
+# Environment & local secret files
+.env
+.env.*
+*.local.json
+secrets/
+
+# Dependencies, build artifacts & OS/IDE clutter
+node_modules/
+dist/
+coverage/
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

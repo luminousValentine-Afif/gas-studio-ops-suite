@@ -1,0 +1,3 @@
+ID,SubmittedAt,Member,Type,LeaveDate,BackupDate,Reason,Status,FinalDate,LeadDecision,TADecision,HeadDecision,ProposedSwapDate,ApprovedSwapDate
+LV-001,2026-12-08 10:00:00,Priya Nair,Leave,2026-12-18,,Family appointment,Approved,2026-12-18,Approved,Approved,Approved,,
+LV-002,2026-12-10 11:30:00,Sofia Patel,Swap Day,2026-12-24,,Holiday travel adjustment,Pending,,Approved,Pending,Pending,2026-12-19,

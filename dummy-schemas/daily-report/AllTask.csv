@@ -1,0 +1,4 @@
+Maya Lin (Task),Maya Lin (DoD),Maya Lin (Point),Maya Lin (Status),Noah Kim (Task),Noah Kim (DoD),Noah Kim (Point),Noah Kim (Status)
+Gravity Tile Mechanics,Core gravity swap works on 5 test levels,5,DONE,Save System Serialization,JSON schema versioned with unit tests,5,DONE
+Level 1-10 Difficulty Curve,Playtest curve approved by Producer,3,DOING,SFX Event Bus,Zero GC alloc on playOneShot,2,DOING
+Total Point,,8,,Total Point,,7,

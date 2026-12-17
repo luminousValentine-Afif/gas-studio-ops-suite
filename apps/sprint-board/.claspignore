@@ -1,0 +1,4 @@
+README.md
+.clasp.json.example
+**/*.test.js
+tests/**

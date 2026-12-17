@@ -1,0 +1,5 @@
+System ID,System Name,Active,Auth Enabled,Session Minutes
+SPRINT_BOARD,Sprint Plan Board,TRUE,TRUE,480
+DATA_MANAGER,Data Manager,TRUE,TRUE,480
+ADMIN_CONSOLE,Admin Console,TRUE,TRUE,240
+DAILY_REPORT,Daily Report,TRUE,TRUE,480

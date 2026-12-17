@@ -1,0 +1,4 @@
+Timestamp,System ID,User ID,Display Name,Status,Message
+2026-12-10 09:00:00,SPRINT_BOARD,U001,Alex Rivera,SUCCESS,Login succeeded
+2026-12-10 09:05:12,DATA_MANAGER,U002,Maya Lin,SUCCESS,Login succeeded
+2026-12-10 09:12:44,SPRINT_BOARD,,,FAILED,Invalid access code

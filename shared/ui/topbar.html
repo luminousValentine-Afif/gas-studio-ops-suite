@@ -1,0 +1,267 @@
+<header class="so-topbar">
+  <a id="soBrandLink" class="so-brand" href="#">
+    <span class="so-brand-mark" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+        <path d="M14 17.5h7M17.5 14v7"/>
+      </svg>
+    </span>
+    <span class="so-brand-title">
+      <span class="so-brand-prefix">StudioOps</span>
+      <span id="soSystemName">Workspace</span>
+    </span>
+  </a>
+
+  <div class="so-topbar-actions">
+    <a id="soDocsBtn" class="so-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>Docs</a>
+
+    <button id="soThemeBtn" type="button" class="so-btn" aria-haspopup="true" aria-expanded="false">
+      Theme
+    </button>
+
+    <button id="soSwitchBtn" type="button" class="so-btn so-btn-primary" aria-haspopup="true" aria-expanded="false">
+      Switch Workspace
+    </button>
+
+    <button id="soLogoutBtn" type="button" class="so-btn so-btn-danger" hidden>
+      Sign Out
+    </button>
+
+    <div id="soThemePopover" class="so-popover" role="menu" aria-label="Color Theme">
+      <div class="so-popover-title">Color Theme</div>
+      <div id="soThemeMenu"></div>
+    </div>
+
+    <div id="soSwitchPopover" class="so-popover" role="menu" aria-label="Switch Workspace">
+      <div class="so-popover-title">StudioOps Workspaces</div>
+      <div id="soSwitchMenu"></div>
+    </div>
+  </div>
+</header>
+
+<script>
+  (function () {
+    const cfg = window.STUDIOOPS_TOPBAR || {};
+    const THEME_KEY = cfg.themeKey || 'studioopsTheme';
+    const WORKSPACES_CACHE_KEY = 'studioopsWorkspaces.v1';
+    const DEFAULT_WORKSPACES = [
+      { id: 'sprint', label: 'Sprint Management', title: 'Sprint Plan Board', url: '', status: 'active' },
+      { id: 'datamanager', label: 'LiveOps CMS', title: 'Data Manager', url: '', status: 'active' },
+      { id: 'daily', label: 'Daily Tracking', title: 'Daily Report', url: '', status: 'coming_soon' },
+      { id: 'assets', label: 'Asset Library', title: 'Asset Library', url: '', status: 'coming_soon' }
+    ];
+
+    let logoutHandler = null;
+    let currentWorkspaces = Array.isArray(cfg.workspacesFallback) && cfg.workspacesFallback.length
+      ? cfg.workspacesFallback
+      : DEFAULT_WORKSPACES;
+
+    const systemNameEl = document.getElementById('soSystemName');
+    const docsBtn = document.getElementById('soDocsBtn');
+    const brandLink = document.getElementById('soBrandLink');
+    const themeBtn = document.getElementById('soThemeBtn');
+    const switchBtn = document.getElementById('soSwitchBtn');
+    const logoutBtn = document.getElementById('soLogoutBtn');
+    const themePopover = document.getElementById('soThemePopover');
+    const switchPopover = document.getElementById('soSwitchPopover');
+
+    if (systemNameEl) systemNameEl.textContent = cfg.system || 'Workspace';
+    if (docsBtn && cfg.docsUrl) {
+      docsBtn.href = cfg.docsUrl;
+      docsBtn.hidden = false;
+    }
+
+    function closePopovers() {
+      themePopover.classList.remove('is-open');
+      switchPopover.classList.remove('is-open');
+      themeBtn.setAttribute('aria-expanded', 'false');
+      switchBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    function renderThemeMenu() {
+      const activeTheme = soGetSavedTheme(THEME_KEY);
+      soApplyTheme(activeTheme, THEME_KEY);
+      const container = document.getElementById('soThemeMenu');
+      if (!container) return;
+
+      container.innerHTML = StudioOpsKit.THEMES.map((t) => {
+        const cls = t.id === activeTheme ? 'so-menu-item is-active' : 'so-menu-item';
+        const mark = t.id === activeTheme ? '<span class="so-menu-meta">Active</span>' : '';
+        return `<button type="button" class="${cls}" data-so-theme="${soEscapeHtml(t.id)}"><span>${soEscapeHtml(t.label)}</span>${mark}</button>`;
+      }).join('');
+    }
+
+    function syncBrandAndWorkspaces() {
+      const portalEntry = currentWorkspaces.find((w) => w.id === 'portal' && w.url);
+      if (brandLink) {
+        if (portalEntry && cfg.id !== 'portal') {
+          brandLink.href = portalEntry.url;
+          brandLink.target = '_top';
+        } else {
+          brandLink.removeAttribute('href');
+        }
+      }
+
+      const container = document.getElementById('soSwitchMenu');
+      if (!container) return;
+
+      container.innerHTML = currentWorkspaces.map((w) => {
+        const isCurrent = w.id === cfg.id;
+        const cls = isCurrent ? 'so-menu-item is-active' : 'so-menu-item';
+        if (w.url) {
+          const badge = isCurrent ? 'Current' : (w.status === 'beta' ? 'Beta' : 'Open');
+          return `<a class="${cls}" href="${soEscapeHtml(w.url)}" target="_top"><span>${soEscapeHtml(w.title)}</span><span class="so-menu-meta">${badge}</span></a>`;
+        }
+        const tag = isCurrent ? 'Current' : 'Coming Soon';
+        return `<button type="button" class="${cls}" disabled><span>${soEscapeHtml(w.title)}</span><span class="so-menu-meta">${tag}</span></button>`;
+      }).join('');
+    }
+
+    function loadCachedWorkspaces() {
+      try {
+        const raw = localStorage.getItem(WORKSPACES_CACHE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) currentWorkspaces = parsed;
+        }
+      } catch (err) {}
+    }
+
+    function parseCsvClient_(text) {
+      const rows = [];
+      let row = [];
+      let cell = '';
+      let q = false;
+      const src = String(text || '').replace(/^\uFEFF/, '');
+      for (let i = 0; i < src.length; i++) {
+        const c = src.charAt(i);
+        if (q) {
+          if (c === '"') {
+            if (src.charAt(i + 1) === '"') { cell += '"'; i++; }
+            else q = false;
+          } else {
+            cell += c;
+          }
+        } else if (c === '"') {
+          q = true;
+        } else if (c === ',') {
+          row.push(cell.trim());
+          cell = '';
+        } else if (c === '\n' || c === '\r') {
+          if (c === '\r' && src.charAt(i + 1) === '\n') i++;
+          row.push(cell.trim());
+          rows.push(row);
+          row = [];
+          cell = '';
+        } else {
+          cell += c;
+        }
+      }
+      if (cell !== '' || row.length) {
+        row.push(cell.trim());
+        rows.push(row);
+      }
+      return rows;
+    }
+
+    function fetchPublishedWorkspaces() {
+      if (!cfg.workspacesCsvUrl) return;
+      fetch(cfg.workspacesCsvUrl)
+        .then((res) => (res.ok ? res.text() : ''))
+        .then((csvText) => {
+          if (!csvText) return;
+          const rows = parseCsvClient_(csvText);
+          if (rows.length < 2) return;
+          const head = rows[0].map((h) => h.toLowerCase());
+          const idxId = head.indexOf('id');
+          const idxTitle = head.indexOf('title');
+          const idxUrl = head.indexOf('url');
+          const idxStatus = head.indexOf('status');
+          if (idxId < 0 || idxTitle < 0) return;
+
+          const parsed = [];
+          rows.slice(1).forEach((r) => {
+            const id = (r[idxId] || '').toLowerCase();
+            const title = r[idxTitle] || '';
+            const url = idxUrl >= 0 && /^https:\/\/[^\s]+$/i.test(r[idxUrl] || '') ? r[idxUrl] : '';
+            const status = (idxStatus >= 0 ? r[idxStatus] : '') || (url ? 'active' : 'coming_soon');
+            if (id && title && status !== 'hidden') {
+              parsed.push({ id, title, url, status });
+            }
+          });
+          if (parsed.length > 0) {
+            currentWorkspaces = parsed;
+            try { localStorage.setItem(WORKSPACES_CACHE_KEY, JSON.stringify(parsed)); } catch (err) {}
+            syncBrandAndWorkspaces();
+          }
+        })
+        .catch(() => {});
+    }
+
+    themeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !themePopover.classList.contains('is-open');
+      closePopovers();
+      if (willOpen) {
+        renderThemeMenu();
+        themePopover.classList.add('is-open');
+        themeBtn.setAttribute('aria-expanded', 'true');
+      }
+    });
+
+    switchBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !switchPopover.classList.contains('is-open');
+      closePopovers();
+      if (willOpen) {
+        syncBrandAndWorkspaces();
+        switchPopover.classList.add('is-open');
+        switchBtn.setAttribute('aria-expanded', 'true');
+      }
+    });
+
+    document.getElementById('soThemeMenu').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-so-theme]');
+      if (!btn) return;
+      soApplyTheme(btn.getAttribute('data-so-theme'), THEME_KEY);
+      renderThemeMenu();
+      closePopovers();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.so-topbar-actions')) closePopovers();
+    });
+
+    logoutBtn.addEventListener('click', () => {
+      if (!logoutHandler || typeof logoutHandler.onLogout !== 'function') return;
+      const shouldContinue = logoutHandler.onLogout();
+      if (shouldContinue === false) return;
+
+      const selfEntry = currentWorkspaces.find((w) => w.id === cfg.id && w.url);
+      if (selfEntry && selfEntry.url) {
+        window.open(selfEntry.url, '_top');
+      } else {
+        window.location.reload();
+      }
+    });
+
+    window.StudioOpsTopbar = {
+      setLogout: function (options) {
+        if (options && typeof options.onLogout === 'function') {
+          logoutHandler = options;
+          logoutBtn.hidden = false;
+        } else {
+          logoutHandler = null;
+          logoutBtn.hidden = true;
+        }
+      }
+    };
+
+    renderThemeMenu();
+    loadCachedWorkspaces();
+    syncBrandAndWorkspaces();
+    fetchPublishedWorkspaces();
+  })();
+</script>

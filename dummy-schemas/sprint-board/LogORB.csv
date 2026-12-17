@@ -1,0 +1,14 @@
+Sprint 12,,,,,,,,,,,,,,,,,,,,
+Game Designer,,,,,,Artist,,,,,,Programmer,,,,,,No Division,,
+Picked Task,,,,,,Picked Task,,,,,,Picked Task,,,,,,Picked Task,,
+Maya Lin,,,,,,Liam O'Connor,,,,,,Noah Kim,,,,,,No,Category,Name Task
+No,Category,Name Task,DoD,Point,,No,Category,Name Task,DoD,Point,,No,Category,Name Task,DoD,Point,,1,Feedback,Review onboarding flow
+1,Feature,Gravity Tile Mechanics,Core gravity swap works on 5 test levels,5,,1,UI,HUD Energy Bar,Export PNG and states in design system,3,,1,Core,Save System Serialization,JSON schema versioned with unit tests,5,,Not Pick Task,,
+2,Balance,Level 1-10 Difficulty Curve,Playtest curve approved by Producer,3,,Total Point,,,,3,,2,Audio,SFX Event Bus,Zero GC alloc on playOneShot,2,,No,Category,Name Task
+Total Point,,,,8,,Not Pick Task,,,,,,Total Point,,,,7,,1,Polish,Camera shake tuning
+Not Pick Task,,,,,,Priya Nair,,,,,,Sofia Patel,,,,,,,,
+Maya Lin,,,,,,No,Category,Name Task,DoD,Point,,No,Category,Name Task,DoD,Point,,,,
+No,Category,Name Task,DoD,Point,,1,VFX,Warp Gate Particle,Looping 60fps prefab,3,,1,Tools,Level Validator Script,Checks unreachable exits,3,,,,
+1,Design,Boss Hazard Concept,One-page spec doc,2,,2,Icon,Achievement Badges,Set of 6 vector icons,2,,Unassigned,,,,,,,,
+,,,,,,,,,,,,No,Category,Name Task,DoD,Point,,,,
+,,,,,,,,,,,,1,Network,Leaderboard Retry Queue,Exponential backoff on 429,2,,,,

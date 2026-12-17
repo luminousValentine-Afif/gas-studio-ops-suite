@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "type": "login_bonus",
+  "createdAt": "2026-12-01T01:10:00.000Z",
+  "updatedAt": [
+    {
+      "date": "2026-12-10T01:00:00.000Z",
+      "by": "Maya Lin"
+    }
+  ],
+  "publishedBy": "Maya Lin",
+  "items": [
+    { "day": 1, "week": 1, "isBonus": false, "rewards": [{ "reward": 0, "amount": 100, "itemId": "" }] },
+    { "day": 2, "week": 1, "isBonus": false, "rewards": [{ "reward": 2, "amount": 15, "itemId": "" }] },
+    { "day": 3, "week": 1, "isBonus": false, "rewards": [{ "reward": 0, "amount": 150, "itemId": "" }] },
+    { "day": 4, "week": 1, "isBonus": false, "rewards": [{ "reward": 3, "amount": 2, "itemId": "" }] },
+    { "day": 5, "week": 1, "isBonus": false, "rewards": [{ "reward": 1, "amount": 10, "itemId": "" }] },
+    { "day": 6, "week": 1, "isBonus": false, "rewards": [{ "reward": 0, "amount": 250, "itemId": "" }] },
+    { "day": 7, "week": 1, "isBonus": true, "rewards": [{ "reward": 1, "amount": 25, "itemId": "" }, { "reward": 5, "amount": 1, "itemId": "BDG001" }] },
+    { "day": 8, "week": 2, "isBonus": false, "rewards": [{ "reward": 0, "amount": 200, "itemId": "" }] },
+    { "day": 9, "week": 2, "isBonus": false, "rewards": [{ "reward": 2, "amount": 25, "itemId": "" }] },
+    { "day": 10, "week": 2, "isBonus": false, "rewards": [{ "reward": 3, "amount": 3, "itemId": "" }] },
+    { "day": 11, "week": 2, "isBonus": false, "rewards": [{ "reward": 0, "amount": 300, "itemId": "" }] },
+    { "day": 12, "week": 2, "isBonus": false, "rewards": [{ "reward": 1, "amount": 20, "itemId": "" }] },
+    { "day": 13, "week": 2, "isBonus": false, "rewards": [{ "reward": 3, "amount": 5, "itemId": "" }] },
+    { "day": 14, "week": 2, "isBonus": true, "rewards": [{ "reward": 1, "amount": 50, "itemId": "" }, { "reward": 4, "amount": 1, "itemId": "SKN001" }] }
+  ]
+}

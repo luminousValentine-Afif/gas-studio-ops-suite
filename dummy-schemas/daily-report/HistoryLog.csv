@@ -1,0 +1,5 @@
+Section,Maya Lin (Summary),Maya Lin (Report),Noah Kim (Summary),Noah Kim (Report),DateKey (Col 181 Ref)
+2026-12-10 | Sprint 12,,,,,2026-12-10
+Task 1,"Gravity Tile Mechanics (80% | DOING)","- Task: Gravity Tile Mechanics (80% | DOING)\n- Detail: Tuned gravity swap impulse curves\n- Blocker: None","Save System Serialization (100% | DONE)","- Task: Save System Serialization (100% | DONE)\n- Detail: Completed JSON schema migration tests\n- Blocker: None",KEY_2026-12-10_01
+2026-12-11 | Sprint 12,,,,,2026-12-11
+Task 1,"Gravity Tile Mechanics (100% | DONE)","- Task: Gravity Tile Mechanics (100% | DONE)\n- Detail: Verified levels 1-5 playtest feedback\n- Blocker: None","SFX Event Bus (50% | DOING)","- Task: SFX Event Bus (50% | DOING)\n- Detail: Pooled audio source dispatcher\n- Blocker: Waiting on final combat clips",KEY_2026-12-11_01
