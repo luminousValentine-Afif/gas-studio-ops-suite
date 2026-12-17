@@ -257,6 +257,7 @@ test('soGroupAssigneesByDivision groups unique assigned people and supports cust
     { name: 'Tari', division: 'Game Designer', projects: [] },
     { name: 'Dina', division: 'Artist', projects: ['KNG'] },
     { name: 'Eko', division: 'QA', projects: ['ORB'] },
+    { name: 'Proto', division: 'toString', projects: ['ORB'] },
     null
   ];
 

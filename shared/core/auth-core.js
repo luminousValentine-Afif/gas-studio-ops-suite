@@ -299,7 +299,16 @@ function soVerifyAccessMatch({ system, usersMap, accessObjects, accessCode, nowM
   }
 
   const expiry = soParseExpiryTimestamp(matchedRow['Expired At']);
-  if (expiry.hasExpiry && expiry.valid && nowMs > expiry.timestampMs) {
+  if (expiry.hasExpiry && !expiry.valid) {
+    return {
+      ok: false,
+      status: 'FAILED',
+      authEnabled: true,
+      message: 'Access code has an invalid expiration date.',
+      session: null
+    };
+  }
+  if (expiry.hasExpiry && nowMs > expiry.timestampMs) {
     return {
       ok: false,
       status: 'FAILED',
@@ -310,7 +319,9 @@ function soVerifyAccessMatch({ system, usersMap, accessObjects, accessCode, nowM
   }
 
   const userId = String(matchedRow['User ID'] || '').trim();
-  const user = usersMap ? usersMap[userId] : null;
+  const user = usersMap && Object.prototype.hasOwnProperty.call(usersMap, userId)
+    ? usersMap[userId]
+    : null;
   if (!user || !user.active) {
     return {
       ok: false,

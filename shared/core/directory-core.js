@@ -326,7 +326,7 @@ function soGroupAssigneesByDivision(people, divisions = ['Game Designer', 'Artis
 
   (Array.isArray(people) ? people : []).forEach((person) => {
     if (!person || !person.projects || person.projects.length === 0) return;
-    if (!grouped[person.division]) return;
+    if (!Object.prototype.hasOwnProperty.call(grouped, person.division)) return;
     if (grouped[person.division].indexOf(person.name) < 0) {
       grouped[person.division].push(person.name);
     }

@@ -293,6 +293,8 @@ test('soVerifyAccessMatch validates code, expiry, user status, and creates RBAC 
     { 'System ID': 'sb', 'User ID': 'U01', 'Access Code': 'OTHER', Role: 'Admin', Active: 'TRUE', 'Expired At': '' },
     { 'System ID': 'dm', 'User ID': 'U01', 'Access Code': 'OFF', Role: 'Admin', Active: 'FALSE', 'Expired At': '' },
     { 'System ID': 'dm', 'User ID': 'U01', 'Access Code': 'EXPIRED', Role: 'Editor', Active: 'TRUE', 'Expired At': '2026-12-17T11:59:59Z' },
+    { 'System ID': 'dm', 'User ID': 'U01', 'Access Code': 'BAD-EXPIRY', Role: 'Editor', Active: 'TRUE', 'Expired At': 'not-a-date' },
+    { 'System ID': 'dm', 'User ID': 'toString', 'Access Code': 'PROTO-USER', Role: 'Admin', Active: 'TRUE', 'Expired At': '' },
     { 'System ID': 'dm', 'User ID': 'U01', 'Access Code': 'BOUNDARY', Role: 'unknown', Active: 'TRUE', 'Expired At': '2026-12-17T12:00:00Z' },
     { 'System ID': 'dm', 'User ID': 'U02', 'Access Code': 'INACTIVE-USER', Role: 'Admin', Active: 'TRUE', 'Expired At': '' },
     { 'System ID': 'dm', 'User ID': 'U99', 'Access Code': 'MISSING-USER', Role: 'Admin', Active: 'TRUE', 'Expired At': '' },
@@ -314,6 +316,14 @@ test('soVerifyAccessMatch validates code, expiry, user status, and creates RBAC 
   assert.equal(
     soVerifyAccessMatch({ system, usersMap, accessObjects, accessCode: 'EXPIRED', nowMs: now }).message,
     'Access code has expired.'
+  );
+  assert.equal(
+    soVerifyAccessMatch({ system, usersMap, accessObjects, accessCode: 'BAD-EXPIRY', nowMs: now }).message,
+    'Access code has an invalid expiration date.'
+  );
+  assert.equal(
+    soVerifyAccessMatch({ system, usersMap, accessObjects, accessCode: 'PROTO-USER', nowMs: now }).message,
+    'User account is missing or inactive.'
   );
   assert.equal(
     soVerifyAccessMatch({ system, usersMap, accessObjects, accessCode: 'INACTIVE-USER', nowMs: now }).message,
