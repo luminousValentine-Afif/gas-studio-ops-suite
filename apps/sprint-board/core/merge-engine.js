@@ -38,6 +38,17 @@ function spbSameGeneral_(a, b) {
   );
 }
 
+function spbMergeOrder_(primaryOrder, fallbackOrder) {
+  const candidates = [primaryOrder, fallbackOrder];
+  for (let i = 0; i < candidates.length; i++) {
+    const val = candidates[i];
+    if (val === '' || val === null || val === undefined || typeof val === 'boolean') continue;
+    const num = Number(val);
+    if (Number.isFinite(num)) return num;
+  }
+  return 0;
+}
+
 /**
  * Identifies which sections (general metadata vs individual divisions) changed between two task snapshots.
  * @param {Object} baseTask
@@ -118,7 +129,7 @@ function spbMergeTaskChange(baseTask, sheetTask, nextTask) {
       name: spbMergeClean_(genSource.name),
       picked: Boolean(genSource.picked),
       divisions: mergedDivisions,
-      order: Number.isFinite(Number(sheetTask.order)) ? Number(sheetTask.order) : (Number(nextTask.order) || 0)
+      order: spbMergeOrder_(sheetTask.order, nextTask.order)
     }
   };
 }
@@ -135,13 +146,14 @@ function spbMergeTaskChange(baseTask, sheetTask, nextTask) {
  * @returns {{ tasks: Array<Object>, results: Array<{ key: string, op: string, ok: boolean, conflict: boolean, message: string, task: Object|null }> }}
  */
 function spbApplyBoardChanges({ sheetTasks, changes, locksByKey = {}, nowMs = Date.now(), findLockBlockerFn }) {
+  const safeLocks = locksByKey && typeof locksByKey === 'object' ? locksByKey : {};
   const working = (Array.isArray(sheetTasks) ? sheetTasks : []).map((t, idx) => ({
     id: t.id || `t_${idx + 1}`,
     category: spbMergeClean_(t.category),
     name: spbMergeClean_(t.name),
     picked: Boolean(t.picked),
     divisions: JSON.parse(JSON.stringify(t.divisions || {})),
-    order: Number.isFinite(Number(t.order)) ? Number(t.order) : idx
+    order: spbMergeOrder_(t.order, idx)
   }));
 
   const findIndexByKey = (key) => working.findIndex((t) => spbMergeKey_(t.category, t.name) === key);
@@ -155,7 +167,7 @@ function spbApplyBoardChanges({ sheetTasks, changes, locksByKey = {}, nowMs = Da
 
   orderedOps.forEach((ch) => {
     const key = spbMergeClean_(ch.key).toLowerCase();
-    const taskLocks = locksByKey[key];
+    const taskLocks = Object.prototype.hasOwnProperty.call(safeLocks, key) ? safeLocks[key] : undefined;
 
     if (typeof findLockBlockerFn === 'function') {
       const blocker = findLockBlockerFn(ch, taskLocks, ch.sid || '', nowMs, spbDiffTaskParts);

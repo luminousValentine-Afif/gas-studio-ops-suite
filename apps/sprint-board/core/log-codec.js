@@ -50,7 +50,7 @@ function spbFindSprintBlocks(matrix) {
  * @returns {Array<Object>}
  */
 function spbDecodeSprintBlock(blockRows) {
-  const byKey = {};
+  const byKey = Object.create(null);
   const ordered = [];
 
   function ensureTask(cat, name, picked) {
@@ -171,7 +171,7 @@ function spbEncodeSprintBlock(sprintName, tasks) {
 
     const buildSection = (isPicked) => {
       colRows.push([isPicked ? 'Picked Task' : 'Not Pick Task', '', '', '', '']);
-      const grouped = {};
+      const grouped = Object.create(null);
       const order = [];
       let totalPts = 0;
 

@@ -32,16 +32,27 @@ function dmFormatUtcOffsetDate(epochMs, offsetHours = 8) {
  * @returns {string}
  */
 function dmAddDays(ymd, deltaDays) {
-  const parts = String(ymd || '').split('-').map(Number);
-  if (parts.length !== 3 || parts.some((n) => !Number.isInteger(n))) {
+  const match = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
     throw new Error(`Invalid YYYY-MM-DD date: "${ymd}"`);
   }
-  const ms = Date.UTC(parts[0], parts[1] - 1, parts[2] + Number(deltaDays || 0));
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    throw new Error(`Invalid YYYY-MM-DD date: "${ymd}"`);
+  }
+  const ms = Date.UTC(year, month - 1, day + Number(deltaDays || 0));
   const d = new Date(ms);
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  const outDay = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${outDay}`;
 }
 
 /**
@@ -92,8 +103,9 @@ function dmGenerateDailyMissionWindow({
   quotas = { 1: 2, 2: 2, 3: 1 }
 }) {
   const activePool = (Array.isArray(pool) ? pool : []).filter((m) => m && m.active !== false);
-  if (activePool.length < 5) {
-    throw new Error('Daily Mission pool needs at least 5 active missions.');
+  const totalNeeded = Object.keys(quotas || {}).reduce((sum, k) => sum + Math.max(0, Number(quotas[k]) || 0), 0);
+  if (totalNeeded > 0 && activePool.length < totalNeeded) {
+    throw new Error(`Daily Mission pool needs at least ${totalNeeded} active missions.`);
   }
 
   const rng = dmCreateSeededRng(seed);

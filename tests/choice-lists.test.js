@@ -336,3 +336,76 @@ test('dmFormatRewardsReadable formats known, unknown, and sub-item rewards', () 
   );
   assert.equal(text, 'Gold x250, Skin x1 (Solar Pilot), Skin x1 (SKN999), #99 x3 (RAW)');
 });
+
+test('regression: dmFindListUsages scans every rewards field and dmBuildChoiceListDocument handles undefined sendActive', () => {
+  const allLists = [
+    { id: 'currency_rewards', config: { props: [] }, items: [{ id: 0, name: 'Gold' }] },
+    { id: 'cosmetic_rewards', config: { props: [] }, items: [{ id: 1, name: 'Skin', itemList: 'skin_items' }] },
+    { id: 'skin_items', config: { props: [] }, items: [{ id: 'SKN001', name: 'Solar Pilot' }] }
+  ];
+  const allTypes = [
+    {
+      id: 'bundle_offer',
+      schema: {
+        fields: [
+          { key: 'baseRewards', type: 'rewards', optionSet: 'currency_rewards' },
+          { key: 'bonusRewards', type: 'rewards', optionSet: 'cosmetic_rewards' }
+        ]
+      }
+    }
+  ];
+  const records = {
+    bundle_offer: [
+      {
+        baseRewards: [{ reward: 0, amount: 500 }],
+        bonusRewards: [{ reward: 1, amount: 1, itemId: 'SKN001' }]
+      }
+    ]
+  };
+
+  const usage = dmFindListUsages('skin_items', allTypes, records, allLists);
+  assert.deepEqual(usage.usedByTypes, ['bundle_offer']);
+  assert.deepEqual(usage.usedByLists, ['cosmetic_rewards']);
+  assert.deepEqual(Array.from(usage.usedItemIds), ['SKN001']);
+
+  const doc = dmBuildChoiceListDocument({
+    id: 'skin_items',
+    config: { idKey: 'id', nameKey: 'name', props: [] },
+    items: [
+      { id: 'SKN001', name: 'Active', active: true },
+      { id: 'SKN002', name: 'Inactive', active: false }
+    ]
+  });
+  assert.deepEqual(doc.items, [
+    { id: 'SKN001', name: 'Active', active: true },
+    { id: 'SKN002', name: 'Inactive', active: false }
+  ]);
+});
+
+test('regression: choice-lists checks case-insensitive reserved keys and avoids Object.prototype collisions', () => {
+  assert.equal(dmNormalizeListConfig({ idKey: 'Active' }, 'skins').ok, false);
+  assert.equal(dmNormalizeListConfig({ nameKey: 'ItemList' }, 'skins').ok, false);
+  assert.equal(dmNormalizeListConfig({ idKey: 'id', nameKey: 'ID' }, 'skins').ok, false);
+
+  const listsMap = { rarity_tiers: { id: 'rarity_tiers', idType: 'number' } };
+  assert.equal(
+    dmNormalizeListConfig(
+      { props: [{ key: 'ref', label: 'Ref', type: 'choice', optionSet: 'toString' }] },
+      'skins',
+      listsMap
+    ).ok,
+    false
+  );
+
+  const protoSafe = dmNormalizeChoiceList({
+    id: 'proto_safe',
+    name: 'Proto Safe',
+    idType: 'text',
+    config: { props: [{ key: 'toString', label: 'Str', type: 'text' }] },
+    items: [
+      { id: 'toString', name: 'constructor', props: { toString: 'ok' } }
+    ]
+  });
+  assert.equal(protoSafe.ok, true);
+  assert.equal(protoSafe.list.items[0].id, 'toString');
+});

@@ -62,11 +62,16 @@ function dmNormalizeListConfig(rawConfig, listId, allListsMap = {}) {
   const idKey = dmListClean_(cfg.idKey) || 'id';
   const nameKey = dmListClean_(cfg.nameKey) || 'name';
   const keyPat = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+  const reservedLower = DM_RESERVED_ITEM_KEYS.map((k) => k.toLowerCase());
 
-  if (!keyPat.test(idKey) || DM_RESERVED_ITEM_KEYS.indexOf(idKey) >= 0) {
+  if (!keyPat.test(idKey) || reservedLower.indexOf(idKey.toLowerCase()) >= 0) {
     return { ok: false, config: null, error: `Invalid idKey "${idKey}".` };
   }
-  if (!keyPat.test(nameKey) || DM_RESERVED_ITEM_KEYS.indexOf(nameKey) >= 0 || nameKey === idKey) {
+  if (
+    !keyPat.test(nameKey) ||
+    reservedLower.indexOf(nameKey.toLowerCase()) >= 0 ||
+    nameKey.toLowerCase() === idKey.toLowerCase()
+  ) {
     return { ok: false, config: null, error: `Invalid or duplicate nameKey "${nameKey}".` };
   }
 
@@ -75,7 +80,12 @@ function dmNormalizeListConfig(rawConfig, listId, allListsMap = {}) {
     return { ok: false, config: null, error: `Maximum ${DM_MAX_LIST_PROPS} custom properties allowed.` };
   }
 
-  const seenPropKeys = { [idKey.toLowerCase()]: true, [nameKey.toLowerCase()]: true, active: true, itemlist: true };
+  const seenPropKeys = Object.assign(Object.create(null), {
+    [idKey.toLowerCase()]: true,
+    [nameKey.toLowerCase()]: true,
+    active: true,
+    itemlist: true
+  });
   const props = [];
 
   for (let i = 0; i < rawProps.length; i++) {
@@ -98,7 +108,7 @@ function dmNormalizeListConfig(rawConfig, listId, allListsMap = {}) {
       if (!ref || ref === listId) {
         return { ok: false, config: null, error: `Property "${label}" cannot reference its own list or be empty.` };
       }
-      if (allListsMap[ref] === undefined && Object.keys(allListsMap).length > 0) {
+      if (Object.keys(allListsMap).length > 0 && !Object.prototype.hasOwnProperty.call(allListsMap, ref)) {
         return { ok: false, config: null, error: `Referenced Choice List "${ref}" does not exist.` };
       }
       cleanProp.optionSet = ref;
@@ -146,8 +156,8 @@ function dmNormalizeChoiceList(rawList, allListsMap = {}) {
     return { ok: false, list: null, error: `Maximum ${DM_MAX_LIST_ITEMS} items allowed per list.` };
   }
 
-  const seenIds = {};
-  const seenNames = {};
+  const seenIds = Object.create(null);
+  const seenNames = Object.create(null);
   const items = [];
 
   for (let i = 0; i < rawItems.length; i++) {
@@ -246,10 +256,11 @@ function dmNormalizeChoiceList(rawList, allListsMap = {}) {
  */
 function dmBuildChoiceListDocument(list, meta = {}) {
   const cfg = list.config || { idKey: 'id', nameKey: 'name', sendActive: true, props: [] };
+  const sendActive = cfg.sendActive !== false;
   const itemsOut = [];
 
   (list.items || []).forEach((it) => {
-    if (!cfg.sendActive && it.active === false) return;
+    if (!sendActive && it.active === false) return;
     const obj = {};
     obj[cfg.idKey || 'id'] = it.id;
     obj[cfg.nameKey || 'name'] = it.name;
@@ -258,7 +269,7 @@ function dmBuildChoiceListDocument(list, meta = {}) {
       obj[p.key] = it.props && Object.prototype.hasOwnProperty.call(it.props, p.key) ? it.props[p.key] : null;
     });
 
-    if (cfg.sendActive !== false) {
+    if (sendActive) {
       obj.active = it.active !== false;
     }
     if (it.itemList) {
@@ -310,24 +321,22 @@ function dmFindListUsages(listId, allTypes, allRecordsByType, allLists) {
 
     // Also scan rewards fields whose reward points to this list as an itemList
     const rewardFields = fields.filter((f) => f.type === 'rewards');
-    if (rewardFields.length > 0) {
-      const rewardList = (allLists || []).find((l) => l.id === rewardFields[0].optionSet);
+    rewardFields.forEach((rf) => {
+      const rewardList = (allLists || []).find((l) => l.id === rf.optionSet);
       const rewardIdsPointingHere = new Set(
         ((rewardList && rewardList.items) || []).filter((it) => it.itemList === listId).map((it) => String(it.id))
       );
       if (rewardIdsPointingHere.size > 0) {
         if (usedByTypes.indexOf(t.id) < 0) usedByTypes.push(t.id);
         recs.forEach((rec) => {
-          rewardFields.forEach((rf) => {
-            (rec[rf.key] || []).forEach((entry) => {
-              if (entry && rewardIdsPointingHere.has(String(entry.reward)) && entry.itemId) {
-                usedItemIds.add(String(entry.itemId));
-              }
-            });
+          (rec[rf.key] || []).forEach((entry) => {
+            if (entry && rewardIdsPointingHere.has(String(entry.reward)) && entry.itemId) {
+              usedItemIds.add(String(entry.itemId));
+            }
           });
         });
       }
-    }
+    });
   });
 
   (allLists || []).forEach((other) => {

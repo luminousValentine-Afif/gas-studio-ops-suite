@@ -56,28 +56,37 @@ function dmDiffValues_(before, after, path, keyField, out) {
   }
 
   if (Array.isArray(before) && Array.isArray(after)) {
-    const canKeyMatch =
-      (before.length > 0 || after.length > 0) &&
-      before.concat(after).every((item) => dmIsPlainObject_(item) && (
-        (keyField && item[keyField] !== undefined && item[keyField] !== null) ||
-        (item.id !== undefined && item.id !== null)
-      ));
+    const allItems = before.concat(after);
+    const allHaveKeyField = Boolean(keyField) && allItems.every(
+      (item) => dmIsPlainObject_(item) && item[keyField] !== undefined && item[keyField] !== null
+    );
+    const allHaveId = allItems.every(
+      (item) => dmIsPlainObject_(item) && item.id !== undefined && item.id !== null
+    );
+    const canKeyMatch = allItems.length > 0 && (allHaveKeyField || allHaveId);
 
     if (canKeyMatch) {
-      const idAttr = keyField && before.concat(after).every((it) => it[keyField] !== undefined) ? keyField : 'id';
-      const bMap = {};
-      const aMap = {};
+      const idAttr = allHaveKeyField ? keyField : 'id';
+      const bMap = Object.create(null);
+      const aMap = Object.create(null);
+      const seenOrder = Object.create(null);
       const order = [];
 
       before.forEach((it) => {
         const k = String(it[idAttr]);
         bMap[k] = it;
-        if (order.indexOf(k) < 0) order.push(k);
+        if (!seenOrder[k]) {
+          seenOrder[k] = true;
+          order.push(k);
+        }
       });
       after.forEach((it) => {
         const k = String(it[idAttr]);
         aMap[k] = it;
-        if (order.indexOf(k) < 0) order.push(k);
+        if (!seenOrder[k]) {
+          seenOrder[k] = true;
+          order.push(k);
+        }
       });
 
       order.forEach((k) => {

@@ -207,3 +207,21 @@ test('dmBuildDailyMissionDocs builds UTC+8 and custom-offset uniform envelope do
   assert.equal(utcDefault[0].startDate, '2026-12-18T00:00:00.000Z');
   assert.equal(utcDefault[0].endDate, '2026-12-18T23:59:59.000Z');
 });
+
+test('regression: dmAddDays rejects malformed segments or calendar rollovers and custom small quotas work', () => {
+  assert.throws(() => dmAddDays('2026--01', 1), /Invalid YYYY-MM-DD date/);
+  assert.throws(() => dmAddDays('2026-02-30', 1), /Invalid YYYY-MM-DD date/);
+
+  const smallSchedule = dmGenerateDailyMissionWindow({
+    pool: [
+      { id: 'E1', missionType: 1, category: 1, difficulty: 1, active: true },
+      { id: 'E2', missionType: 2, category: 2, difficulty: 1, active: true }
+    ],
+    startDate: '2026-12-18',
+    days: 2,
+    quotas: { 1: 2 },
+    seed: 5
+  });
+  assert.equal(smallSchedule.length, 2);
+  assert.equal(smallSchedule[0].missions.length, 2);
+});

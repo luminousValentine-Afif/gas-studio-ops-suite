@@ -123,13 +123,20 @@ function spbNormalizeTask(raw, fallbackOrder = 0) {
     }
   });
 
+  const hasOrder =
+    src.order !== '' &&
+    src.order !== null &&
+    src.order !== undefined &&
+    typeof src.order !== 'boolean';
+  const parsedOrder = hasOrder ? Number(src.order) : NaN;
+
   return {
     id: spbClean(src.id),
     category: spbClean(src.category),
     name: spbClean(src.name),
     picked: Boolean(src.picked),
     divisions,
-    order: Number.isFinite(Number(src.order)) ? Number(src.order) : fallbackOrder
+    order: Number.isFinite(parsedOrder) ? parsedOrder : fallbackOrder
   };
 }
 
@@ -159,7 +166,8 @@ function spbComputeDivisionTotals(tasks) {
   const noDivision = { pickedCount: 0, notPickedCount: 0 };
 
   (Array.isArray(tasks) ? tasks : []).forEach((task) => {
-    const divs = task && task.divisions ? task.divisions : {};
+    if (!task || typeof task !== 'object') return;
+    const divs = task.divisions || {};
     const activeDivs = SPB_DIVISIONS.filter((d) => Boolean(divs[d]));
 
     if (activeDivs.length === 0) {
@@ -174,7 +182,7 @@ function spbComputeDivisionTotals(tasks) {
       const assigneeKey = spbNormalizeAssignee(detail.assignee) || SPB_UNASSIGNED;
       const bucket = byDivision[div];
 
-      if (!bucket.byAssignee[assigneeKey]) {
+      if (!Object.prototype.hasOwnProperty.call(bucket.byAssignee, assigneeKey)) {
         bucket.byAssignee[assigneeKey] = { pickedPoints: 0, notPickedPoints: 0 };
       }
 

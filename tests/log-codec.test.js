@@ -196,3 +196,21 @@ test('spbRolloverNotPickedTasks carries over unpicked tasks with re-indexed ids 
   rolled[0].divisions.Artist.point = 99;
   assert.equal(input[1].divisions.Artist.point, 3);
 });
+
+test('regression: spbEncodeSprintBlock and spbDecodeSprintBlock handle prototype-named tasks and assignees', () => {
+  const tasks = [
+    {
+      category: 'Core',
+      name: 'toString',
+      picked: true,
+      divisions: {
+        Artist: { assignee: 'constructor', dod: 'Assets', point: 2 }
+      }
+    }
+  ];
+  const matrix = spbEncodeSprintBlock('Sprint 9', tasks);
+  const decoded = spbDecodeSprintBlock(matrix);
+  assert.equal(decoded.length, 1);
+  assert.equal(decoded[0].name, 'toString');
+  assert.equal(decoded[0].divisions.Artist.assignee, 'constructor');
+});

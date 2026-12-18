@@ -34,7 +34,18 @@ function spbUndoKey_(cat, name) {
 }
 
 function spbUndoSameDiv_(a, b) {
-  return JSON.stringify(a || null) === JSON.stringify(b || null);
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  const normAss = (x) => {
+    const c = spbUndoClean_(x);
+    return c.toLowerCase() === 'unassigned' ? '' : c;
+  };
+  const normPt = (p) => (p === '' || p === null || p === undefined ? null : Number(p));
+  return (
+    normAss(a.assignee) === normAss(b.assignee) &&
+    spbUndoClean_(a.dod) === spbUndoClean_(b.dod) &&
+    normPt(a.point) === normPt(b.point)
+  );
 }
 
 function spbUndoChangedParts_(fromTask, toTask) {
@@ -151,8 +162,9 @@ function spbApplyUndoOrRedo(state, direction, currentTasks, isLockedFn) {
         }
       }
 
-      for (let p = 0; p < parts.length; p++) {
-        const div = parts[p];
+      const checkDivs = target ? parts : ['*'].concat(SPB_UNDO_DIVISIONS);
+      for (let p = 0; p < checkDivs.length; p++) {
+        const div = checkDivs[p];
         if (div === '*') continue;
         if (!spbUndoSameDiv_((curTask.divisions || {})[div], (source.divisions || {})[div])) {
           return {
@@ -166,6 +178,30 @@ function spbApplyUndoOrRedo(state, direction, currentTasks, isLockedFn) {
             label: step.label
           };
         }
+      }
+    } else if (target) {
+      const tKey = spbUndoKey_(target.category, target.name);
+      const existsIdx = working.findIndex((t) => spbUndoKey_(t.category, t.name) === tKey);
+      if (existsIdx >= 0) {
+        return {
+          ok: false,
+          reason: `Cannot ${direction} "${step.label}" — task already exists on the board.`,
+          state: {
+            past: direction === 'undo' ? st.past.slice(0, -1) : st.past,
+            future: direction === 'redo' ? st.future.slice(0, -1) : st.future
+          },
+          tasks: currentTasks,
+          label: step.label
+        };
+      }
+      if (typeof isLockedFn === 'function' && isLockedFn(tKey, '*')) {
+        return {
+          ok: false,
+          reason: `Cannot ${direction} right now — task is locked by another teammate.`,
+          state: st,
+          tasks: currentTasks,
+          label: step.label
+        };
       }
     }
   }

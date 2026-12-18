@@ -128,3 +128,25 @@ test('dmDiffDocuments truncates changes cleanly when maxChanges is exceeded', ()
     { kind: 'changed', path: 'items > #2', before: 2, after: 20 }
   ]);
 });
+
+test('regression: dmDiffDocuments avoids null keyField matching and Object.prototype ID collisions', () => {
+  // Items with null keyField must not collapse into "tier:null"
+  const nullKeyDiff = dmDiffDocuments(
+    { items: [{ tier: null, v: 1 }, { tier: null, v: 2 }] },
+    { items: [{ tier: null, v: 1 }, { tier: null, v: 9 }] },
+    { keyField: 'tier' }
+  );
+  assert.deepEqual(nullKeyDiff.changes, [
+    { kind: 'changed', path: 'items > #2 > v', before: 2, after: 9 }
+  ]);
+
+  // Items with prototype-named IDs like toString/constructor diff cleanly
+  const protoDiff = dmDiffDocuments(
+    { items: [{ id: 'toString', v: 1 }] },
+    { items: [{ id: 'toString', v: 2 }, { id: 'constructor', v: 3 }] }
+  );
+  assert.deepEqual(protoDiff.changes, [
+    { kind: 'changed', path: 'items > id:toString > v', before: 1, after: 2 },
+    { kind: 'added', path: 'items > id:constructor', before: null, after: { id: 'constructor', v: 3 } }
+  ]);
+});

@@ -239,3 +239,67 @@ test('spbApplyUndoOrRedo preserves stack when locked and discards step on peer c
   assert.equal(metaConflict.state.past.length, 0);
   assert.equal(board[0].divisions.Artist.dod, 'Updated Icons');
 });
+
+test('regression: spbApplyUndoOrRedo handles key-order/Unassigned equivalence and add/delete conflict guards', () => {
+  const beforeDiv = makeTask({
+    divisions: {
+      Artist: { assignee: '', dod: 'Icons', point: null },
+      Programmer: { assignee: 'Budi', dod: 'Grid', point: 3 }
+    }
+  });
+  const afterDiv = makeTask({
+    divisions: {
+      Artist: { assignee: 'Dina', dod: 'Icons v2', point: 4 },
+      Programmer: { assignee: 'Budi', dod: 'Grid', point: 3 }
+    }
+  });
+
+  // Reordered keys + Unassigned/'' equivalence should still allow undo
+  const reorderedBoardTask = {
+    order: 0,
+    picked: true,
+    name: 'Inventory UI',
+    category: 'Feature',
+    id: 't_1',
+    divisions: {
+      Programmer: { point: '3', dod: 'Grid', assignee: 'Budi' },
+      Artist: { point: 4, dod: 'Icons v2', assignee: 'Dina' }
+    }
+  };
+  const state1 = spbPushUndoStep(spbCreateUndoState(), {
+    label: 'Edit Artist',
+    items: [{ before: beforeDiv, after: afterDiv }]
+  });
+  const undoEquiv = spbApplyUndoOrRedo(state1, 'undo', [reorderedBoardTask]);
+  assert.equal(undoEquiv.ok, true);
+
+  // Undoing an add must reject if a teammate modified a division on that task
+  const added = makeTask();
+  const stateAdd = spbPushUndoStep(spbCreateUndoState(), {
+    label: 'Add Task',
+    items: [{ before: null, after: added }]
+  });
+  const teammateEditedDiv = makeTask({
+    divisions: {
+      ...added.divisions,
+      Programmer: { assignee: 'Eko', dod: 'Updated by peer', point: 5 }
+    }
+  });
+  const addConflict = spbApplyUndoOrRedo(stateAdd, 'undo', [teammateEditedDiv]);
+  assert.equal(addConflict.ok, false);
+  assert.match(addConflict.reason, /Programmer was changed by a teammate/);
+
+  // Undoing a delete must reject if same key already exists or is locked
+  const stateDel = spbPushUndoStep(spbCreateUndoState(), {
+    label: 'Delete Task',
+    items: [{ before: added, after: null }]
+  });
+  const dupOnBoard = spbApplyUndoOrRedo(stateDel, 'undo', [added]);
+  assert.equal(dupOnBoard.ok, false);
+  assert.match(dupOnBoard.reason, /already exists on the board/);
+
+  const lockedRestore = spbApplyUndoOrRedo(stateDel, 'undo', [], (k, part) => k === 'feature|inventory ui' && part === '*');
+  assert.equal(lockedRestore.ok, false);
+  assert.match(lockedRestore.reason, /locked by another teammate/);
+  assert.equal(lockedRestore.state.past.length, 1);
+});

@@ -129,6 +129,25 @@ function dmAutoValue(rule, record) {
   return null;
 }
 
+function dmIsValidCalendarDateTime_(year, month, day, hour, minute, second) {
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) || month < 1 || month > 12 ||
+    !Number.isInteger(day) || day < 1 || day > 31 ||
+    !Number.isInteger(hour) || hour < 0 || hour > 23 ||
+    !Number.isInteger(minute) || minute < 0 || minute > 59 ||
+    !Number.isInteger(second) || second < 0 || second > 59
+  ) {
+    return false;
+  }
+  const probe = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() === month - 1 &&
+    probe.getUTCDate() === day
+  );
+}
+
 /**
  * Parses a datetime string ('mm/dd/yyyy hh:mm:ss' or ISO) in UTC+offsetHours.
  * @param {*} text
@@ -151,7 +170,7 @@ function dmParseDatetimeToIso(text, offsetHours = 8) {
     const minute = Number(mdy[5]);
     const second = Number(mdy[6] || 0);
 
-    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+    if (!dmIsValidCalendarDateTime_(year, month, day, hour, minute, second)) {
       return { valid: false, iso: '', unixSeconds: null, normalizedText: clean };
     }
 
@@ -177,6 +196,9 @@ function dmParseDatetimeToIso(text, offsetHours = 8) {
     const hour = Number(isoLocal[4]);
     const minute = Number(isoLocal[5]);
     const second = Number(isoLocal[6] || 0);
+    if (!dmIsValidCalendarDateTime_(year, month, day, hour, minute, second)) {
+      return { valid: false, iso: '', unixSeconds: null, normalizedText: clean };
+    }
     const utcMs = Date.UTC(year, month - 1, day, hour - offsetHours, minute, second);
     const pad = (n) => String(n).padStart(2, '0');
     const normalizedText = `${pad(month)}/${pad(day)}/${year} ${pad(hour)}:${pad(minute)}:${pad(second)}`;
@@ -186,6 +208,20 @@ function dmParseDatetimeToIso(text, offsetHours = 8) {
       unixSeconds: Math.floor(utcMs / 1000),
       normalizedText
     };
+  }
+
+  // Guard ISO-8601 strings with explicit timezone against calendar rollovers (e.g. 2026-02-30T00:00:00Z)
+  const isoZoned = clean.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/i);
+  if (isoZoned) {
+    const year = Number(isoZoned[1]);
+    const month = Number(isoZoned[2]);
+    const day = Number(isoZoned[3]);
+    const hour = Number(isoZoned[4]);
+    const minute = Number(isoZoned[5]);
+    const second = Number(isoZoned[6] || 0);
+    if (!dmIsValidCalendarDateTime_(year, month, day, hour, minute, second)) {
+      return { valid: false, iso: '', unixSeconds: null, normalizedText: clean };
+    }
   }
 
   // Match full ISO-8601 string with Z or offset
@@ -218,8 +254,8 @@ function dmNormalizeStructure(input) {
     return { ok: false, schema: null, error: `Maximum ${DM_MAX_FIELDS} fields allowed per type.` };
   }
 
-  const seenKeysLower = {};
-  const usedCols = {};
+  const seenKeysLower = Object.create(null);
+  const usedCols = Object.create(null);
   let maxCol = 3; // columns 1..3 are reserved for _id, _updated, _created
 
   rawFields.forEach((f) => {
@@ -313,7 +349,7 @@ function dmNormalizeStructure(input) {
   }
 
   const extras = [];
-  const seenExtras = {};
+  const seenExtras = Object.create(null);
   for (let i = 0; i < rawExtras.length; i++) {
     const ex = rawExtras[i] || {};
     const key = dmClean_(ex.key);
@@ -496,9 +532,11 @@ function dmNormalizeRecord(rawRecord, fields, choiceListsMap = {}) {
 
       arr.forEach((entry, idx) => {
         if (!entry || typeof entry !== 'object') return;
-        const rewardId = Number(entry.reward);
-        const amount = Number(entry.amount);
-        if (!Number.isInteger(rewardId) || !Number.isInteger(amount) || amount < 1) {
+        const rewardMissing = typeof entry.reward === 'boolean' || dmClean_(entry.reward) === '';
+        const amountMissing = typeof entry.amount === 'boolean' || dmClean_(entry.amount) === '';
+        const rewardId = rewardMissing ? NaN : Number(entry.reward);
+        const amount = amountMissing ? NaN : Number(entry.amount);
+        if (!Number.isInteger(rewardId) || rewardId < 0 || !Number.isInteger(amount) || amount < 1) {
           errors.push(`${field.label} #${idx + 1}: Invalid reward or amount.`);
           return;
         }
@@ -580,13 +618,16 @@ function dmGetSchemaIssues(schema, records, extrasValues = {}) {
   const list = Array.isArray(records) ? records : [];
 
   // Check unique constraints and required/minItems per record
-  const uniqueMaps = {};
+  const uniqueMaps = Object.create(null);
   fields.forEach((f) => {
-    if (f.unique) uniqueMaps[f.key] = {};
+    if (f.unique) uniqueMaps[f.key] = Object.create(null);
   });
 
   list.forEach((rec, idx) => {
-    const rowLabel = shape.keyField && rec[shape.keyField] !== null ? `${shape.keyField}=${rec[shape.keyField]}` : `Row #${idx + 1}`;
+    const keyVal = shape.keyField ? rec[shape.keyField] : null;
+    const rowLabel = shape.keyField && keyVal !== null && keyVal !== undefined && keyVal !== ''
+      ? `${shape.keyField}=${keyVal}`
+      : `Row #${idx + 1}`;
     fields.forEach((f) => {
       const val = rec[f.key];
       if (f.required && (val === null || val === undefined || val === '')) {
@@ -610,7 +651,7 @@ function dmGetSchemaIssues(schema, records, extrasValues = {}) {
 
   // Check sequence completeness
   if (shape.keyField && shape.sequence) {
-    const present = {};
+    const present = Object.create(null);
     list.forEach((rec) => {
       const k = Number(rec[shape.keyField]);
       if (Number.isInteger(k)) present[k] = true;
@@ -658,6 +699,17 @@ function dmFormatExtraValue_(extra, rawValue) {
   return clean === '' ? null : clean;
 }
 
+function dmSortRecordsByKey_(records, keyField) {
+  return (Array.isArray(records) ? records.slice() : []).sort((a, b) => {
+    if (keyField) {
+      const ka = Number(a[keyField]);
+      const kb = Number(b[keyField]);
+      if (Number.isFinite(ka) && Number.isFinite(kb) && ka !== kb) return ka - kb;
+    }
+    return (Number(a._id) || 0) - (Number(b._id) || 0);
+  });
+}
+
 /**
  * Compiles a Data Type's records, extras, and metadata into the uniform JSON envelope.
  * @param {Object} params
@@ -674,14 +726,7 @@ function dmBuildDocument({ typeId, schema, records, extrasValues = {}, meta = {}
   const extras = schema.extras || [];
   const listKey = shape.listKey || 'items';
 
-  const sorted = (Array.isArray(records) ? records.slice() : []).sort((a, b) => {
-    if (shape.keyField) {
-      const ka = Number(a[shape.keyField]);
-      const kb = Number(b[shape.keyField]);
-      if (Number.isFinite(ka) && Number.isFinite(kb) && ka !== kb) return ka - kb;
-    }
-    return (Number(a._id) || 0) - (Number(b._id) || 0);
-  });
+  const sorted = dmSortRecordsByKey_(records, shape.keyField);
 
   const formatFieldVal = (field, raw) => {
     if (field.type === 'datetime') {
@@ -747,23 +792,39 @@ function dmMergePartialDocument(existingDoc, schema, selectedRecords, meta) {
   }
 
   const listKey = shape.listKey || 'items';
+  const existingContainer = existingDoc[listKey] && typeof existingDoc[listKey] === 'object' && !Array.isArray(existingDoc[listKey])
+    ? existingDoc[listKey]
+    : null;
+  const preservedExtras = Object.create(null);
+  (schema.extras || []).forEach((ex) => {
+    const rawVal = ex.place === 'items'
+      ? (existingContainer ? existingContainer[ex.key] : undefined)
+      : existingDoc[ex.key];
+    if (ex.type === 'datetime' && typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+      preservedExtras[ex.key] = new Date(rawVal * 1000).toISOString();
+    } else if (rawVal !== undefined) {
+      preservedExtras[ex.key] = rawVal;
+    }
+  });
+
+  const sortedSelected = dmSortRecordsByKey_(selectedRecords, keyField);
   const freshDoc = dmBuildDocument({
     typeId: existingDoc.type,
     schema,
-    records: selectedRecords,
-    extrasValues: existingDoc,
+    records: sortedSelected,
+    extrasValues: preservedExtras,
     meta
   });
 
   if (shape.layout === 'rows') {
     const existingItems = Array.isArray(existingDoc[listKey]) ? existingDoc[listKey].slice() : [];
-    const byKey = {};
+    const byKey = Object.create(null);
     existingItems.forEach((item, idx) => {
       if (item && item[keyField] !== undefined) byKey[String(item[keyField])] = idx;
     });
     (freshDoc[listKey] || []).forEach((item) => {
       const k = String(item[keyField]);
-      if (Object.prototype.hasOwnProperty.call(byKey, k)) {
+      if (byKey[k] !== undefined) {
         existingItems[byKey[k]] = item;
       } else {
         existingItems.push(item);
@@ -771,6 +832,37 @@ function dmMergePartialDocument(existingDoc, schema, selectedRecords, meta) {
     });
     existingItems.sort((a, b) => (Number(a[keyField]) || 0) - (Number(b[keyField]) || 0));
     freshDoc[listKey] = existingItems;
+  } else if (shape.layout === 'fields') {
+    if (!shape.sequence || !Number.isInteger(shape.sequence.from)) {
+      throw new Error('Partial publish for "fields" layout requires a numeric sequence in the schema.');
+    }
+
+    const seqFrom = shape.sequence.from;
+    const slotIndices = sortedSelected.map((rec) => {
+      const keyVal = Number(rec[keyField]);
+      const slotIdx = keyVal - seqFrom;
+      if (!Number.isInteger(keyVal) || slotIdx < 0) {
+        throw new Error(`Invalid sequence key "${rec[keyField]}" for partial publish in "fields" layout.`);
+      }
+      return slotIdx;
+    });
+
+    const mergedContainer = Object.assign({}, freshDoc[listKey]);
+    const prevFields = existingContainer || {};
+    (schema.fields || []).forEach((f) => {
+      if (f.key === keyField) return;
+      const mergedArr = Array.isArray(prevFields[f.key]) ? prevFields[f.key].slice() : [];
+      const freshArr = Array.isArray(freshDoc[listKey][f.key]) ? freshDoc[listKey][f.key] : [];
+      for (let i = 0; i < slotIndices.length; i++) {
+        const slotIdx = slotIndices[i];
+        while (mergedArr.length < slotIdx) {
+          mergedArr.push(null);
+        }
+        mergedArr[slotIdx] = freshArr[i];
+      }
+      mergedContainer[f.key] = mergedArr;
+    });
+    freshDoc[listKey] = mergedContainer;
   }
 
   return freshDoc;

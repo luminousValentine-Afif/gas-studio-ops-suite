@@ -412,3 +412,162 @@ test('dmBuildDocument, dmMergePartialDocument, dmContentFingerprint, and dmForma
   });
   assert.ok(compact.includes('"nums": [1,2,3]'));
 });
+
+test('regression: dmParseDatetimeToIso rejects calendar rollovers and invalid isoLocal bounds', () => {
+  for (const invalid of [
+    '02/30/2026 08:00',
+    '02/29/2026 08:00',
+    '04/31/2026 08:00',
+    '2026-99-99T99:99:99',
+    '2026-02-30T08:00',
+    '2026-02-30T00:00:00Z'
+  ]) {
+    assert.equal(dmParseDatetimeToIso(invalid).valid, false, `Expected "${invalid}" to be invalid`);
+  }
+
+  assert.equal(dmParseDatetimeToIso('02/29/2024 08:00').valid, true);
+  assert.equal(dmParseDatetimeToIso('2024-02-29T08:00').valid, true);
+});
+
+test('regression: dmNormalizeRecord rejects blank, null, boolean, or negative reward IDs while keeping 0 valid', () => {
+  const fields = [{ key: 'rewards', label: 'Rewards', type: 'rewards', optionSet: 'reward_types' }];
+  const lists = { reward_types: { id: 'reward_types', idType: 'number', items: [{ id: 0, name: 'Gold' }] } };
+
+  for (const badEntry of [
+    { reward: '', amount: 1 },
+    { reward: '   ', amount: 1 },
+    { reward: null, amount: 1 },
+    { reward: false, amount: 1 },
+    { reward: -1, amount: 1 }
+  ]) {
+    const res = dmNormalizeRecord({ rewards: [badEntry] }, fields, lists);
+    assert.equal(res.valid, false);
+    assert.match(res.errors[0], /Invalid reward or amount/);
+  }
+
+  const zeroReward = dmNormalizeRecord({ rewards: [{ reward: 0, amount: 50 }] }, fields, lists);
+  assert.equal(zeroReward.valid, true);
+  assert.deepEqual(zeroReward.record.rewards, [{ reward: 0, amount: 50, itemId: '' }]);
+});
+
+test('regression: dmGetSchemaIssues and dmNormalizeStructure avoid key=undefined and prototype collisions', () => {
+  const structRes = dmNormalizeStructure({
+    fields: [
+      { key: 'toString', label: 'To String', type: 'id', required: true },
+      { key: 'constructor', label: 'Ctor', type: 'name' }
+    ],
+    extras: [{ key: 'valueOf', label: 'Value Of', type: 'name' }]
+  });
+  assert.equal(structRes.ok, true);
+
+  const schema = {
+    fields: [{ key: 'code', label: 'Code', type: 'id', required: true, unique: true }],
+    extras: [],
+    shape: { keyField: 'code' }
+  };
+  const issues = dmGetSchemaIssues(schema, [
+    { code: 'toString' },
+    { code: undefined },
+    { code: '' }
+  ]);
+  assert.deepEqual(issues, [
+    'Row #2: Missing required field "Code".',
+    'Row #3: Missing required field "Code".'
+  ]);
+});
+
+test('regression: dmMergePartialDocument preserves unixSeconds extras and merges fields layout', () => {
+  const fieldsSchema = {
+    fields: [
+      { key: 'day', label: 'Day', type: 'integer', required: true, unique: true },
+      { key: 'gold', label: 'Gold', type: 'integer', wrapAs: 'amount' }
+    ],
+    extras: [
+      { key: 'startUnix', label: 'Start Unix', type: 'datetime', place: 'doc', outputAs: 'unixSeconds' },
+      { key: 'endUnix', label: 'End Unix', type: 'datetime', place: 'items', outputAs: 'unixSeconds' }
+    ],
+    shape: {
+      layout: 'fields',
+      listKey: 'columns',
+      typeValue: 'login_fields',
+      keyField: 'day',
+      sequence: { from: 1, to: 3 }
+    }
+  };
+
+  const initialDoc = dmBuildDocument({
+    typeId: 'login_fields',
+    schema: fieldsSchema,
+    records: [
+      { day: 1, gold: 100 },
+      { day: 2, gold: 200 },
+      { day: 3, gold: 300 }
+    ],
+    extrasValues: {
+      startUnix: '2026-12-18T00:00:00Z',
+      endUnix: '2026-12-20T00:00:00Z'
+    },
+    meta: { schemaVersion: 1, createdAt: '2026-12-01T00:00:00Z', updatedAt: [], publishedBy: 'Rina' }
+  });
+
+  const merged = dmMergePartialDocument(
+    initialDoc,
+    fieldsSchema,
+    [{ day: 2, gold: 999 }],
+    { schemaVersion: 2, createdAt: initialDoc.createdAt, updatedAt: [], publishedBy: 'Budi' }
+  );
+
+  assert.equal(merged.startUnix, initialDoc.startUnix);
+  assert.equal(merged.columns.endUnix, initialDoc.columns.endUnix);
+  assert.deepEqual(merged.columns.gold, [{ amount: 100 }, { amount: 999 }, { amount: 300 }]);
+
+  assert.throws(
+    () => dmMergePartialDocument(
+      initialDoc,
+      { ...fieldsSchema, shape: { layout: 'fields', listKey: 'columns', keyField: 'day' } },
+      [{ day: 2, gold: 999 }],
+      {}
+    ),
+    /requires a numeric sequence/
+  );
+});
+
+test('regression: dmMergePartialDocument aligns reversed selectedRecords in fields layout', () => {
+  const fieldsSchema = {
+    fields: [
+      { key: 'day', label: 'Day', type: 'integer', required: true, unique: true },
+      { key: 'gold', label: 'Gold', type: 'integer', wrapAs: 'amount' }
+    ],
+    extras: [],
+    shape: {
+      layout: 'fields',
+      listKey: 'columns',
+      typeValue: 'login_fields',
+      keyField: 'day',
+      sequence: { from: 1, to: 3 }
+    }
+  };
+
+  const initialDoc = dmBuildDocument({
+    typeId: 'login_fields',
+    schema: fieldsSchema,
+    records: [
+      { day: 1, gold: 100 },
+      { day: 2, gold: 200 },
+      { day: 3, gold: 300 }
+    ],
+    meta: { schemaVersion: 1, createdAt: '2026-12-01T00:00:00Z', updatedAt: [], publishedBy: 'Rina' }
+  });
+
+  const merged = dmMergePartialDocument(
+    initialDoc,
+    fieldsSchema,
+    [
+      { day: 3, gold: 333 },
+      { day: 1, gold: 111 }
+    ],
+    { schemaVersion: 2, createdAt: initialDoc.createdAt, updatedAt: [], publishedBy: 'Budi' }
+  );
+
+  assert.deepEqual(merged.columns.gold, [{ amount: 111 }, { amount: 200 }, { amount: 333 }]);
+});

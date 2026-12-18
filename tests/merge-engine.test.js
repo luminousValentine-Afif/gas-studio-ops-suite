@@ -251,3 +251,22 @@ test('spbApplyBoardChanges integrates with spbFindChangeLockBlocker for division
   assert.equal(res.results[2].ok, true);
   assert.equal(res.results[2].message, 'Merged.');
 });
+
+test('regression: spbApplyBoardChanges handles null locksByKey and prototype-named keys safely', () => {
+  const res = spbApplyBoardChanges({
+    sheetTasks: [
+      { id: 't_1', category: 'Core', name: 'toString', picked: false, divisions: {}, order: null }
+    ],
+    locksByKey: null,
+    changes: [
+      {
+        op: 'update',
+        key: 'core|tostring',
+        next: { category: 'Core', name: 'toString', picked: true, divisions: {} }
+      }
+    ]
+  });
+  assert.equal(res.results[0].ok, true);
+  assert.equal(res.tasks[0].picked, true);
+  assert.equal(res.tasks[0].order, 0);
+});

@@ -285,3 +285,27 @@ test('spbParseReferenceLinks parses links keyed by uppercase project ID', () => 
     }
   });
 });
+
+test('regression: spbNormalizeTask treats null/empty order as fallbackOrder and spbComputeDivisionTotals skips null tasks', () => {
+  assert.equal(spbNormalizeTask({ category: 'Feat', name: 'A', order: null }, 5).order, 5);
+  assert.equal(spbNormalizeTask({ category: 'Feat', name: 'B', order: '' }, 6).order, 6);
+  assert.equal(spbNormalizeTask({ category: 'Feat', name: 'C', order: false }, 7).order, 7);
+  assert.equal(spbNormalizeTask({ category: 'Feat', name: 'D', order: 0 }, 8).order, 0);
+
+  const totals = spbComputeDivisionTotals([
+    null,
+    undefined,
+    {
+      category: 'Feat',
+      name: 'Proto Safe',
+      picked: true,
+      divisions: {
+        Artist: { assignee: 'toString', dod: 'Test', point: 2 }
+      }
+    }
+  ]);
+  assert.deepEqual(totals.byDivision.Artist.byAssignee.toString, {
+    pickedPoints: 2,
+    notPickedPoints: 0
+  });
+});
