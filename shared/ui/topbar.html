@@ -259,9 +259,17 @@
       }
     };
 
-    renderThemeMenu();
-    loadCachedWorkspaces();
-    syncBrandAndWorkspaces();
-    fetchPublishedWorkspaces();
+    function initTopbar() {
+      renderThemeMenu();
+      loadCachedWorkspaces();
+      syncBrandAndWorkspaces();
+      fetchPublishedWorkspaces();
+    }
+
+    if (typeof window.soGetSavedTheme === 'function') {
+      initTopbar();
+    } else {
+      document.addEventListener('DOMContentLoaded', initTopbar, { once: true });
+    }
   })();
 </script>

@@ -20,4 +20,8 @@ Thumbs.db
 *.log
 .vscode/
 .idea/
+
+# Synced shared copies & temporary demo bootstrap scripts
+apps/*/shared/
+apps/**/demo-bootstrap.local.js
 apps/*/shared/

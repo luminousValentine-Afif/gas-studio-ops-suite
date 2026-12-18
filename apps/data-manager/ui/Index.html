@@ -21,6 +21,7 @@
     window.INITIAL_PROJECT = <?!= JSON.stringify(initialProject || '') ?>;
   </script>
 
+  <?!= include('shared/ui/kit-script'); ?>
   <?!= include('shared/ui/topbar'); ?>
 
   <!-- Auth Gate -->
@@ -162,7 +163,6 @@
     </div>
   </div>
 
-  <?!= include('shared/ui/kit-script'); ?>
   <?!= include('ui/ClientApp'); ?>
 </body>
 </html>
